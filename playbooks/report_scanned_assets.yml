@@ -1,0 +1,49 @@
+---
+# Scan the host and write a per-host remediation report. The host is not changed.
+#
+# deploy lists existing roles the team can run after review:
+#   remediate_crypto_policy, remediate_nginx_tls, remediate_sshd
+# manual lists certificates, keys, keystores, IdM, directory, and DNSSEC assets.
+#
+# Extra vars:
+#   pqc_report_dir: directory for the JSON files (default /tmp/pqc-reports).
+#                   Files land in <dir>/remediation/<hostname>.json.
+#
+# localhost is the controller and is not scanned.
+#
+#   ansible-playbook playbooks/report_scanned_assets.yml -i inventory.yml
+#
+# After review, the team runs the roles named in each report:
+#   ansible-playbook playbooks/remediate.yml
+
+- name: Read cryptographic posture
+  hosts: all:!localhost
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: pqc.ansible.crypto_posture_snapshot
+      vars:
+        pqc_write_local_report: false
+
+- name: Write the remediation report
+  hosts: all:!localhost
+  gather_facts: false
+
+  tasks:
+    - name: Place the report under the report directory
+      ansible.builtin.set_fact:
+        pqc_report_dir: "{{ pqc_report_dir | default('/tmp/pqc-reports', true) }}"
+        pqc_asset_report_dir: "{{ pqc_report_dir | default('/tmp/pqc-reports', true) }}/remediation"
+
+    - name: Write one JSON report per host
+      ansible.builtin.include_role:
+        name: pqc.ansible.report_scanned_assets
+
+    - name: Show the report location
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} wrote
+          {{ pqc_asset_report.summary.manual }} manual items and
+          {{ pqc_asset_report.summary.deploy }} roles to review at
+          {{ pqc_asset_report_dir }}/{{ pqc_asset_report_file }}

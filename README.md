@@ -149,6 +149,18 @@ PQC remediation changes three controls. It does not issue post-quantum certifica
 
 All PQC remediation roles support dry-run mode. SSH and nginx changes are validated before they are kept. A failed `sshd -t` or `nginx -t` removes the drop-in.
 
+`playbooks/report_scanned_assets.yml` scans the host and writes `/tmp/pqc-reports/remediation/<hostname>.json`. It does not change the host. `deploy` names `remediate_crypto_policy`, `remediate_nginx_tls`, and `remediate_sshd` when the scan shows they apply. `manual` lists service certificates, private keys, keystores, IdM, certmonger, directory certificates, and DNSSEC keys for the team to schedule. Private key files are not opened.
+
+```bash
+ansible-playbook playbooks/report_scanned_assets.yml -i inventory.yml
+```
+
+After review, run the roles named in that report:
+
+```bash
+ansible-playbook playbooks/remediate.yml -i inventory.yml
+```
+
 ## Quick Start
 
 ### 1. Discovery scan
@@ -284,12 +296,14 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | `remediate_nginx_tls` | nginx TLS protocols and key-exchange groups |
 | `remediate_sshd` | Prepend PQC KEX algorithms to the effective sshd list |
 | `remediate_from_plan` | Apply the CBOM remediation plan from `ingest_cbom`; automatable entries run, manual entries are reported |
+| `report_scanned_assets` | Write a per-host JSON review of scanned assets. Does not change the host |
 
 ### Playbooks
 
 | Playbook | Description |
 |----------|-------------|
 | `discover_and_qualify` | Read-only scan, one CBOM per host, and an HTML/JSON report against the framework profiles |
+| `report_scanned_assets` | Read-only scan and a per-host JSON list of roles to review and assets that stay manual |
 | `remediate` | Discovery, then crypto-policy, nginx TLS groups, and SSH KEX. Later plays change the host |
 | `qualify_profile` | Score a CBOM or a directory of `*.cbom.json` files against one framework profile |
 | `remediate_from_cbom` | Evaluate a CBOM, apply the automatable plan, report manual interventions |

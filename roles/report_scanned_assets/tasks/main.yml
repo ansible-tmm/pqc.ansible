@@ -1,0 +1,33 @@
+---
+- name: Require the snapshot report
+  ansible.builtin.assert:
+    that:
+      - pqc_crypto_report is defined
+      - pqc_crypto_report is mapping
+    fail_msg: Run crypto_posture_snapshot before report_scanned_assets.
+
+- name: Name the report file for this host
+  ansible.builtin.set_fact:
+    pqc_asset_report_file: "{{ inventory_hostname | regex_replace('[^A-Za-z0-9._-]', '_') }}.json"
+
+- name: Build the remediation report
+  ansible.builtin.set_fact:
+    pqc_asset_report: "{{ pqc_crypto_report | pqc.ansible.asset_remediation_report }}"
+
+- name: Create the report directory on the controller
+  ansible.builtin.file:
+    path: "{{ pqc_asset_report_dir }}"
+    state: directory
+    mode: "0755"
+  delegate_to: localhost
+  become: false
+  changed_when: false
+
+- name: Write the host remediation report
+  ansible.builtin.copy:
+    dest: "{{ pqc_asset_report_dir }}/{{ pqc_asset_report_file }}"
+    mode: "0644"
+    content: "{{ pqc_asset_report | to_nice_json }}\n"
+  delegate_to: localhost
+  become: false
+  changed_when: false

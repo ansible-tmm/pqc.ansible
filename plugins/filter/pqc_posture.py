@@ -7,6 +7,9 @@
 from __future__ import absolute_import, division, print_function
 __metaclass__ = type
 
+from ansible_collections.pqc.ansible.plugins.module_utils.pqc_asset_report import (
+    asset_remediation_report,
+)
 from ansible_collections.pqc.ansible.plugins.module_utils.pqc_certs import (
     dirsrv_nss_databases,
     dnssec_public_key,
@@ -44,4 +47,5 @@ class FilterModule(object):
             'getcert_requests': getcert_requests,
             'dirsrv_nss_databases': dirsrv_nss_databases,
             'dnssec_public_key': dnssec_public_key,
+            'asset_remediation_report': asset_remediation_report,
         }
