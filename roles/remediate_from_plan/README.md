@@ -29,3 +29,4 @@ Dry-run is controlled by the mapped roles' own variables
 ## Example
 
 See `playbooks/remediate_from_cbom.yml`.
+Role description and usage details

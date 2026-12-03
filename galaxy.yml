@@ -15,8 +15,6 @@ description: >
   (CBOM). Ingests CycloneDX 1.6/1.7 CBOMs and maps failed conditions to
   remediation roles with an OPA Rego policy. Includes remediation playbooks
   using HashiCorp Vault as a Certificate Authority.
-license:
-  - GPL-3.0-or-later
 license_file: LICENSE
 tags:
   - compliance
