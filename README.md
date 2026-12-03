@@ -167,13 +167,20 @@ All PQC remediation roles support dry-run mode. SSH and nginx changes are valida
           first_kex: "{{ pqc_sshd_first_kex | default({}) }}"
           nss: "{{ pqc_nss_certificates | default([]) | length }}"
           java: "{{ pqc_java_certificates | default([]) | length }}"
+          service_identities: "{{ pqc_service_identities | default([]) | length }}"
+          ipsec: "{{ pqc_ipsec_certificates | default([]) | length }}"
+          certmonger: "{{ pqc_certmonger_requests | default([]) | length }}"
+          idm: "{{ pqc_idm_certificates | default([]) | length }}"
+          keystores: "{{ pqc_application_keystores | default([]) | length }}"
+          directory: "{{ pqc_directory_certificates | default([]) | length }}"
+          dnssec: "{{ pqc_dnssec_keys | default([]) | length }}"
 ```
 
 ```bash
 ansible-playbook my_playbook.yml -i inventory.yml
 ```
 
-This play only reads the host. `pqc_crypto_report` on each host holds the full scan. Back-end posture is `pqc_crypto_policy.backends`. The first SSH key exchange is `pqc_sshd_first_kex`. Trust-store certificates are `pqc_nss_certificates` and `pqc_java_certificates`.
+This play only reads the host. `pqc_crypto_report` on each host holds the full scan. Back-end posture is `pqc_crypto_policy.backends`, including Libreswan, Kerberos, BIND, Sequoia, libssh, and the OpenSSL config. The first SSH key exchange is `pqc_sshd_first_kex`. Trust-store certificates are `pqc_nss_certificates` and `pqc_java_certificates`. Service certificate and key paths are `pqc_service_identities`. Private keys that no service names are `pqc_private_keys`. IPsec certificates are `pqc_ipsec_certificates`. certmonger requests are `pqc_certmonger_requests`. IdM and Dogtag certificates are `pqc_idm_certificates`. Application keystores are `pqc_application_keystores`. 389 Directory Server certificates are `pqc_directory_certificates`. BIND DNSSEC public keys are `pqc_dnssec_keys`.
 
 ### 2. Write a CBOM from the discovery fact
 

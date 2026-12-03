@@ -1,0 +1,48 @@
+---
+- name: Clear nicknames for this NSS database
+  ansible.builtin.set_fact:
+    _pqc_one_nss_nicks: []
+
+- name: List certificates in one NSS database
+  ansible.builtin.command:
+    argv:
+      - certutil
+      - -L
+      - -d
+      - "{{ pqc_nss_scan_db }}"
+  register: _pqc_one_nss_list
+  changed_when: false
+  failed_when: false
+
+- name: Select nicknames from this NSS database
+  ansible.builtin.set_fact:
+    _pqc_one_nss_nicks: "{{ _pqc_one_nss_list.stdout | default('') | pqc.ansible.nss_nicknames }}"
+  when: _pqc_one_nss_list.rc | default(1) == 0
+
+- name: Export one NSS certificate as text
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      certutil -L -d {{ pqc_nss_scan_db | quote }}
+      -n {{ item | quote }} -a
+      | openssl x509 -noout -subject -issuer -dates -text
+    executable: /bin/bash
+  loop: "{{ _pqc_one_nss_nicks }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_one_nss_text
+  changed_when: false
+  failed_when: false
+
+- name: Append certificates from this NSS database
+  ansible.builtin.set_fact:
+    _pqc_nss_scan_rows: "{{ _pqc_nss_scan_rows | default([]) + [_row] }}"
+  loop: "{{ _pqc_one_nss_text.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default(pqc_nss_scan_store) }}"
+  vars:
+    _label: "{{ pqc_nss_scan_store ~ ':' ~ pqc_nss_scan_db ~ ':' ~ (item.item | default('unknown')) }}"
+    _row: "{{ item.stdout | default('') | pqc.ansible.openssl_certificate_record(_label, pqc_nss_scan_store) }}"
+  when:
+    - item.rc | default(1) == 0
+    - _row.path is defined

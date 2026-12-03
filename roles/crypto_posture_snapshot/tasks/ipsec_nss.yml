@@ -1,0 +1,21 @@
+---
+- name: Initialize IPsec certificate results
+  ansible.builtin.set_fact:
+    pqc_ipsec_certificates: []
+    _pqc_nss_scan_rows: []
+  when: pqc_collect_ipsec_certs | bool
+
+- name: Read each IPsec NSS database
+  ansible.builtin.include_tasks: scan_nss_database.yml
+  vars:
+    pqc_nss_scan_db: "{{ item }}"
+    pqc_nss_scan_store: ipsec
+  loop: "{{ pqc_ipsec_nss_dbs }}"
+  loop_control:
+    label: "{{ item }}"
+  when: pqc_collect_ipsec_certs | bool
+
+- name: Record IPsec certificates
+  ansible.builtin.set_fact:
+    pqc_ipsec_certificates: "{{ _pqc_nss_scan_rows | default([]) }}"
+  when: pqc_collect_ipsec_certs | bool

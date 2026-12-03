@@ -1,0 +1,202 @@
+---
+- name: Initialize certmonger and IdM results
+  ansible.builtin.set_fact:
+    pqc_certmonger_requests: []
+    pqc_idm_certificates: []
+    _pqc_certmonger_certs: []
+    _pqc_certmonger_keys: []
+    _pqc_nss_scan_rows: []
+  when: pqc_collect_certmonger | bool or pqc_collect_idm_certs | bool
+
+- name: List certificates tracked by certmonger
+  ansible.builtin.command:
+    argv:
+      - getcert
+      - list
+  register: _pqc_getcert_list
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_certmonger | bool
+
+- name: Parse certmonger requests
+  ansible.builtin.set_fact:
+    _pqc_certmonger_raw: "{{ _pqc_getcert_list.stdout | default('') | pqc.ansible.getcert_requests }}"
+  when:
+    - pqc_collect_certmonger | bool
+    - _pqc_getcert_list.rc | default(1) == 0
+
+- name: Inspect certificates named by certmonger
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -in
+      - "{{ item }}"
+      - -noout
+      - -subject
+      - -issuer
+      - -dates
+      - -text
+  loop: "{{ _pqc_certmonger_raw | default([]) | map(attribute='certificate_path') | reject('equalto', '') | unique | list }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_certmonger_cert_inspect
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_certmonger | bool
+
+- name: Inspect certmonger private keys without printing key material
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - pkey
+      - -in
+      - "{{ item }}"
+      - -noout
+      - -text_pub
+      - -passin
+      - pass:invalid
+  loop: "{{ _pqc_certmonger_raw | default([]) | map(attribute='key_path') | reject('equalto', '') | unique | list }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_certmonger_key_inspect
+  no_log: true
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_certmonger | bool
+
+- name: Parse certmonger certificates
+  ansible.builtin.set_fact:
+    _pqc_certmonger_certs: "{{ _pqc_certmonger_certs + [_row] }}"
+  loop: "{{ _pqc_certmonger_cert_inspect.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('certificate') }}"
+  vars:
+    _row: "{{ item.stdout | default('') | pqc.ansible.openssl_certificate_record(item.item, 'certmonger') }}"
+  when:
+    - pqc_collect_certmonger | bool
+    - item.rc | default(1) == 0
+    - _row.path is defined
+
+- name: Parse readable certmonger private keys
+  ansible.builtin.set_fact:
+    _pqc_certmonger_keys: "{{ _pqc_certmonger_keys + [_row] }}"
+  loop: "{{ _pqc_certmonger_key_inspect.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('key') }}"
+  vars:
+    _row: "{{ item.stdout | default('') | pqc.ansible.openssl_public_key_record(item.item) }}"
+  when:
+    - pqc_collect_certmonger | bool
+    - item.rc | default(1) == 0
+    - _row.path is defined
+
+- name: Record certmonger private keys OpenSSL could not read
+  ansible.builtin.set_fact:
+    _pqc_certmonger_keys: "{{ _pqc_certmonger_keys + [_row] }}"
+  loop: "{{ _pqc_certmonger_key_inspect.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('key') }}"
+  vars:
+    _row:
+      path: "{{ item.item }}"
+      algorithm: unknown
+      bits: 0
+      readable: false
+      risk: unknown
+  when:
+    - pqc_collect_certmonger | bool
+    - item.rc | default(1) != 0
+    - item.item is defined
+
+- name: Attach certificate and key facts to certmonger requests
+  ansible.builtin.set_fact:
+    pqc_certmonger_requests: "{{ _pqc_certmonger_raw | default([]) | pqc.ansible.merge_key_material(_pqc_certmonger_certs, _pqc_certmonger_keys) }}"
+  when: pqc_collect_certmonger | bool
+
+- name: Stat the IdM CA certificate
+  ansible.builtin.stat:
+    path: "{{ pqc_idm_ca_cert }}"
+  register: _pqc_idm_ca_stat
+  when: pqc_collect_idm_certs | bool
+
+- name: Inspect the IdM CA certificate
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -in
+      - "{{ pqc_idm_ca_cert }}"
+      - -noout
+      - -subject
+      - -issuer
+      - -dates
+      - -text
+  register: _pqc_idm_ca_inspect
+  changed_when: false
+  failed_when: false
+  when:
+    - pqc_collect_idm_certs | bool
+    - _pqc_idm_ca_stat.stat.exists | default(false)
+
+- name: Record the IdM CA certificate
+  ansible.builtin.set_fact:
+    pqc_idm_certificates: "{{ pqc_idm_certificates + [_row] }}"
+  vars:
+    _row: "{{ _pqc_idm_ca_inspect.stdout | default('') | pqc.ansible.openssl_certificate_record(pqc_idm_ca_cert, 'idm') }}"
+  when:
+    - pqc_collect_idm_certs | bool
+    - _pqc_idm_ca_inspect.rc | default(1) == 0
+    - _row.path is defined
+
+- name: Stat the Dogtag NSS database
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ pqc_dogtag_alias }}/cert9.db"
+    - "{{ pqc_dogtag_alias }}/cert8.db"
+  register: _pqc_dogtag_db_stats
+  when: pqc_collect_idm_certs | bool
+
+- name: Record which Dogtag NSS database files exist
+  ansible.builtin.set_fact:
+    _pqc_dogtag_has_sql: >-
+      {{
+        _pqc_dogtag_db_stats.results | default([])
+        | selectattr('item', 'equalto', pqc_dogtag_alias ~ '/cert9.db')
+        | selectattr('stat', 'defined')
+        | selectattr('stat.exists', 'equalto', true)
+        | list
+        | length > 0
+      }}
+    _pqc_dogtag_has_dbm: >-
+      {{
+        _pqc_dogtag_db_stats.results | default([])
+        | selectattr('item', 'equalto', pqc_dogtag_alias ~ '/cert8.db')
+        | selectattr('stat', 'defined')
+        | selectattr('stat.exists', 'equalto', true)
+        | list
+        | length > 0
+      }}
+  when: pqc_collect_idm_certs | bool
+
+- name: Choose the Dogtag NSS database path
+  ansible.builtin.set_fact:
+    _pqc_dogtag_db: "{{ 'sql:' ~ pqc_dogtag_alias if (_pqc_dogtag_has_sql | bool) else pqc_dogtag_alias }}"
+  when:
+    - pqc_collect_idm_certs | bool
+    - (_pqc_dogtag_has_sql | bool) or (_pqc_dogtag_has_dbm | bool)
+
+- name: Read the Dogtag NSS database
+  ansible.builtin.include_tasks: scan_nss_database.yml
+  vars:
+    pqc_nss_scan_db: "{{ _pqc_dogtag_db }}"
+    pqc_nss_scan_store: idm
+  when:
+    - pqc_collect_idm_certs | bool
+    - _pqc_dogtag_db is defined
+
+- name: Record Dogtag certificates
+  ansible.builtin.set_fact:
+    pqc_idm_certificates: "{{ pqc_idm_certificates + (_pqc_nss_scan_rows | default([])) }}"
+  when: pqc_collect_idm_certs | bool

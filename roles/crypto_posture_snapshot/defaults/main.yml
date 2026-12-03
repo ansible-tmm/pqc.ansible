@@ -9,6 +9,13 @@ pqc_collect_ssh_host_keys: true
 pqc_collect_system_certs: true
 pqc_collect_nss_certs: true
 pqc_collect_java_certs: true
+pqc_collect_service_identities: true
+pqc_collect_ipsec_certs: true
+pqc_collect_certmonger: true
+pqc_collect_idm_certs: true
+pqc_collect_keystores: true
+pqc_collect_directory_certs: true
+pqc_collect_dnssec_keys: true
 pqc_collect_tls_services: true
 pqc_collect_crypto_policy: true
 
@@ -27,6 +34,18 @@ pqc_crypto_policy_backends:
     path: /etc/crypto-policies/back-ends/nss.config
   - name: java
     path: /etc/crypto-policies/back-ends/java.config
+  - name: libreswan
+    path: /etc/crypto-policies/back-ends/libreswan.config
+  - name: krb5
+    path: /etc/crypto-policies/back-ends/krb5.config
+  - name: bind
+    path: /etc/crypto-policies/back-ends/bind.config
+  - name: sequoia
+    path: /etc/crypto-policies/back-ends/sequoia.config
+  - name: libssh
+    path: /etc/crypto-policies/back-ends/libssh.config
+  - name: opensslcnf
+    path: /etc/crypto-policies/back-ends/opensslcnf.config
 
 pqc_write_local_report: false
 pqc_write_html_report: false
@@ -50,6 +69,64 @@ pqc_certificate_scan_extensions:
   - "*.pem"
   - "*.crt"
   - "*.cer"
+
+pqc_private_key_paths:
+  - /etc/pki/tls/private
+
+pqc_private_key_patterns:
+  - "*.key"
+  - "*.pem"
+
+pqc_service_config_roots:
+  - service: httpd
+    root: /etc/httpd
+    patterns:
+      - "*.conf"
+  - service: nginx
+    root: /etc/nginx
+    patterns:
+      - "*.conf"
+  - service: postfix
+    root: /etc/postfix
+    patterns:
+      - "*.cf"
+  - service: dovecot
+    root: /etc/dovecot
+    patterns:
+      - "*.conf"
+  - service: haproxy
+    root: /etc/haproxy
+    patterns:
+      - "*.cfg"
+
+pqc_ipsec_nss_dbs:
+  - sql:/var/lib/ipsec/nss
+  - sql:/etc/ipsec.d
+
+pqc_idm_ca_cert: /etc/ipa/ca.crt
+pqc_dogtag_alias: /etc/pki/pki-tomcat/alias
+pqc_dirsrv_root: /etc/dirsrv
+
+pqc_keystore_scan_paths:
+  - /etc
+  - /opt
+  - /var/lib/tomcat
+  - /var/lib/pki
+  - /usr/share/tomcat
+  - /usr/share/pki
+
+pqc_keystore_scan_extensions:
+  - "*.p12"
+  - "*.pfx"
+  - "*.jks"
+  - "*.keystore"
+
+pqc_keystore_scan_depth: 6
+
+pqc_dnssec_key_paths:
+  - /var/named
+  - /etc/named
+  - /var/named/dynamic
 
 pqc_tls_probe_ports:
   - 443

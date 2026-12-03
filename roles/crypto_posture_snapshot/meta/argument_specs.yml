@@ -57,7 +57,40 @@ argument_specs:
       pqc_java_storepass:
         type: str
         default: changeit
-        description: Password for the Java trust store. The task output is not logged.
+        description: Password for the Java trust store and for one attempt to open an application keystore. The task output is not logged.
+      pqc_collect_service_identities:
+        type: bool
+        default: true
+        description: >
+          Read httpd, nginx, Postfix, Dovecot, and HAProxy certificate and key
+          paths, and inspect private keys under /etc/pki/tls/private.
+          OpenSSL is asked for the public half only.
+      pqc_collect_ipsec_certs:
+        type: bool
+        default: true
+        description: Read Libreswan NSS databases at /var/lib/ipsec/nss and /etc/ipsec.d.
+      pqc_collect_certmonger:
+        type: bool
+        default: true
+        description: Read getcert list and record each tracked certificate and key. Pin files are not copied.
+      pqc_collect_idm_certs:
+        type: bool
+        default: true
+        description: Read /etc/ipa/ca.crt and the Dogtag NSS database when they exist.
+      pqc_collect_keystores:
+        type: bool
+        default: true
+        description: >
+          Find PKCS#12 and Java keystores outside the system cacerts file and
+          try the configured store password once.
+      pqc_collect_directory_certs:
+        type: bool
+        default: true
+        description: Read 389 Directory Server NSS databases under /etc/dirsrv.
+      pqc_collect_dnssec_keys:
+        type: bool
+        default: true
+        description: Read BIND DNSSEC public key files. Private key files are recorded by path and are not opened.
       pqc_collect_tls_services:
         type: bool
         default: true
@@ -65,7 +98,10 @@ argument_specs:
       pqc_collect_crypto_policy:
         type: bool
         default: true
-        description: Check the crypto-policy name, FIPS mode, and the OpenSSL, OpenSSH, GnuTLS, NSS, and Java back-ends.
+        description: >
+          Check the crypto-policy name, FIPS mode, and the OpenSSL, OpenSSH,
+          GnuTLS, NSS, Java, Libreswan, Kerberos, BIND, Sequoia, libssh, and
+          OpenSSL config back-ends.
       pqc_write_local_report:
         type: bool
         default: false

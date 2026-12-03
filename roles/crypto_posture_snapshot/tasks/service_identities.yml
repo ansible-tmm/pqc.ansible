@@ -1,0 +1,294 @@
+---
+- name: Initialize service identity results
+  ansible.builtin.set_fact:
+    pqc_service_identities: []
+    pqc_private_keys: []
+    _pqc_service_documents: []
+    _pqc_identity_dirs: []
+    _pqc_parsed_certs: []
+    _pqc_parsed_keys: []
+  when: pqc_collect_service_identities | bool
+
+- name: Find service TLS configuration files
+  ansible.builtin.find:
+    paths: "{{ item.root }}"
+    patterns: "{{ item.patterns }}"
+    recurse: true
+    file_type: file
+  loop: "{{ pqc_service_config_roots }}"
+  loop_control:
+    label: "{{ item.service }}"
+  register: _pqc_service_conf_finds
+  failed_when: false
+  when: pqc_collect_service_identities | bool
+
+- name: Read service TLS configuration files
+  ansible.builtin.slurp:
+    src: "{{ item.1.path }}"
+  loop: "{{ _pqc_service_conf_finds.results | default([]) | subelements('files', skip_missing=True) }}"
+  loop_control:
+    label: "{{ item.1.path }}"
+  register: _pqc_service_slurps
+  failed_when: false
+  when: pqc_collect_service_identities | bool
+
+- name: Collect service configuration text
+  ansible.builtin.set_fact:
+    _pqc_service_documents: "{{ _pqc_service_documents + [_doc] }}"
+  vars:
+    _doc:
+      service: "{{ item.item.0.item.service }}"
+      root: "{{ item.item.0.item.root }}"
+      content: "{{ item.content | b64decode }}"
+  loop: "{{ _pqc_service_slurps.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.1.path | default('service conf') }}"
+  when:
+    - pqc_collect_service_identities | bool
+    - item.content is defined
+    - not (item.failed | default(false))
+
+- name: Read certificate and key paths from service configuration
+  ansible.builtin.set_fact:
+    _pqc_identity_pairs: "{{ _pqc_service_documents | pqc.ansible.tls_identity_pairs }}"
+  when: pqc_collect_service_identities | bool
+
+- name: Stat paths named by service configuration
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: >-
+    {{
+      (
+        (_pqc_identity_pairs | default([]) | map(attribute='certificate_path') | list)
+        + (_pqc_identity_pairs | default([]) | map(attribute='key_path') | list)
+      ) | reject('equalto', '') | unique | list
+    }}
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_identity_stats
+  failed_when: false
+  when:
+    - pqc_collect_service_identities | bool
+    - (_pqc_identity_pairs | default([]) | length) > 0
+
+- name: Find certificate files inside identity directories
+  ansible.builtin.find:
+    paths: "{{ item.item }}"
+    patterns:
+      - "*.pem"
+      - "*.crt"
+      - "*.cer"
+    file_type: file
+    recurse: false
+  loop: >-
+    {{
+      _pqc_identity_stats.results | default([])
+      | selectattr('stat', 'defined')
+      | selectattr('stat.isdir', 'equalto', true)
+      | map(attribute='item')
+      | list
+    }}
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_identity_dir_finds
+  failed_when: false
+  when:
+    - pqc_collect_service_identities | bool
+    - _pqc_identity_stats is defined
+    - >-
+      (_pqc_identity_stats.results | default([])
+      | selectattr('stat', 'defined')
+      | selectattr('stat.isdir', 'equalto', true)
+      | map(attribute='item')
+      | list
+      | length) > 0
+
+- name: Collect files found inside identity directories
+  ansible.builtin.set_fact:
+    _pqc_identity_dirs: "{{ _pqc_identity_dirs + [_entry] }}"
+  vars:
+    _entry:
+      path: "{{ item.item }}"
+      files: "{{ item.files | default([]) | map(attribute='path') | list }}"
+  loop: "{{ _pqc_identity_dir_finds.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('identity directory') }}"
+  when:
+    - pqc_collect_service_identities | bool
+    - item.files is defined
+
+- name: Replace directory identities with the files inside them
+  ansible.builtin.set_fact:
+    _pqc_identity_pairs: "{{ _pqc_identity_pairs | pqc.ansible.expand_identity_directories(_pqc_identity_dirs) }}"
+  when: pqc_collect_service_identities | bool
+
+- name: Inspect service certificates
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -in
+      - "{{ item }}"
+      - -noout
+      - -subject
+      - -issuer
+      - -dates
+      - -text
+  loop: "{{ _pqc_identity_pairs | default([]) | map(attribute='certificate_path') | reject('equalto', '') | unique | list }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_service_cert_inspect
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_service_identities | bool
+
+- name: Inspect service private keys without printing key material
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - pkey
+      - -in
+      - "{{ item }}"
+      - -noout
+      - -text_pub
+      - -passin
+      - pass:invalid
+  loop: "{{ _pqc_identity_pairs | default([]) | map(attribute='key_path') | reject('equalto', '') | unique | list }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_service_key_inspect
+  no_log: true
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_service_identities | bool
+
+- name: Parse service certificates
+  ansible.builtin.set_fact:
+    _pqc_parsed_certs: "{{ _pqc_parsed_certs + [_row] }}"
+  loop: "{{ _pqc_service_cert_inspect.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('certificate') }}"
+  vars:
+    _row: "{{ item.stdout | default('') | pqc.ansible.openssl_certificate_record(item.item, 'service') }}"
+  when:
+    - pqc_collect_service_identities | bool
+    - item.rc | default(1) == 0
+    - _row.path is defined
+
+- name: Parse readable service private keys
+  ansible.builtin.set_fact:
+    _pqc_parsed_keys: "{{ _pqc_parsed_keys + [_row] }}"
+  loop: "{{ _pqc_service_key_inspect.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('key') }}"
+  vars:
+    _row: "{{ item.stdout | default('') | pqc.ansible.openssl_public_key_record(item.item) }}"
+  when:
+    - pqc_collect_service_identities | bool
+    - item.rc | default(1) == 0
+    - _row.path is defined
+
+- name: Record service private keys OpenSSL could not read
+  ansible.builtin.set_fact:
+    _pqc_parsed_keys: "{{ _pqc_parsed_keys + [_row] }}"
+  loop: "{{ _pqc_service_key_inspect.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('key') }}"
+  vars:
+    _row:
+      path: "{{ item.item }}"
+      algorithm: unknown
+      bits: 0
+      readable: false
+      risk: unknown
+  when:
+    - pqc_collect_service_identities | bool
+    - item.rc | default(1) != 0
+    - item.item is defined
+
+- name: Find private key files outside service configuration
+  ansible.builtin.find:
+    paths: "{{ item }}"
+    patterns: "{{ pqc_private_key_patterns }}"
+    recurse: true
+    file_type: file
+  loop: "{{ pqc_private_key_paths }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_private_key_finds
+  failed_when: false
+  when: pqc_collect_service_identities | bool
+
+- name: Inspect private key files that no service configuration names
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - pkey
+      - -in
+      - "{{ item }}"
+      - -noout
+      - -text_pub
+      - -passin
+      - pass:invalid
+  loop: >-
+    {{
+      _pqc_private_key_finds.results | default([])
+      | selectattr('files', 'defined')
+      | map(attribute='files')
+      | flatten
+      | map(attribute='path')
+      | difference(_pqc_identity_pairs | default([]) | map(attribute='key_path') | list)
+      | unique
+      | list
+    }}
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_extra_key_inspect
+  no_log: true
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_service_identities | bool
+
+- name: Parse readable unreferenced private keys
+  ansible.builtin.set_fact:
+    _pqc_parsed_keys: "{{ _pqc_parsed_keys + [_row] }}"
+  loop: "{{ _pqc_extra_key_inspect.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('key') }}"
+  vars:
+    _row: "{{ item.stdout | default('') | pqc.ansible.openssl_public_key_record(item.item) }}"
+  when:
+    - pqc_collect_service_identities | bool
+    - item.rc | default(1) == 0
+    - _row.path is defined
+
+- name: Record unreferenced private keys OpenSSL could not read
+  ansible.builtin.set_fact:
+    _pqc_parsed_keys: "{{ _pqc_parsed_keys + [_row] }}"
+  loop: "{{ _pqc_extra_key_inspect.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('key') }}"
+  vars:
+    _row:
+      path: "{{ item.item }}"
+      algorithm: unknown
+      bits: 0
+      readable: false
+      risk: unknown
+  when:
+    - pqc_collect_service_identities | bool
+    - item.rc | default(1) != 0
+    - item.item is defined
+
+- name: Attach parsed material to service identities
+  ansible.builtin.set_fact:
+    pqc_service_identities: "{{ _pqc_identity_pairs | default([]) | pqc.ansible.merge_key_material(_pqc_parsed_certs, _pqc_parsed_keys) }}"
+    pqc_private_keys: >-
+      {{
+        _pqc_parsed_keys
+        | rejectattr('path', 'in', _pqc_referenced_keys)
+        | list
+      }}
+  vars:
+    _pqc_referenced_keys: "{{ _pqc_identity_pairs | default([]) | map(attribute='key_path') | reject('equalto', '') | list }}"
+  when: pqc_collect_service_identities | bool
