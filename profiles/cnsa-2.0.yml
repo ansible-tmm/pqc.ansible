@@ -1,0 +1,136 @@
+---
+id: cnsa-2.0
+authority: >-
+  NSA CNSA 2.0 as stated in the October 2026 FAQ and CNSSP 15.
+  Key establishment is ML-KEM-1024, signatures are ML-DSA-87
+  (LMS and XMSS remain accepted for firmware), symmetric encryption
+  is AES-256, and hashes are SHA-384 or SHA-512. ML-KEM-768 does
+  not pass. New NSS acquisitions require the suite from 1 January 2027,
+  equipment that cannot support it is removed by 31 December 2030,
+  and use is mandated by 31 December 2031. Firmware signing and a
+  FIPS 140-3 validated module are required evidence; a CBOM without
+  them is not checked.
+scope:
+  groups:
+    - all
+milestones:
+  - id: now
+    date: "2026-12-01"
+  - id: acquisitions
+    date: "2027-01-01"
+  - id: remove_unable
+    date: "2031-01-01"
+  - id: mandated
+    date: "2032-01-01"
+controls:
+  - id: ml-kem-1024-supported
+    source: "CNSA 2.0 ML-KEM-1024"
+    required: true
+    quantifier: any
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - kem
+        - key-agree
+    satisfied_when:
+      all_of:
+        - name_matches: '(?i)ml-?kem-?1024(?:[^0-9]|$)'
+        - nist_quantum_security_level_eq: 5
+    if_unsatisfied:
+      now: acceptable
+      acquisitions: deprecated
+      remove_unable: disallowed
+  - id: key-establishment-exclusive
+    source: "CNSSP 15 mandated use, key establishment"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - kem
+        - key-agree
+    satisfied_when:
+      all_of:
+        - name_matches: '(?i)ml-?kem-?1024(?:[^0-9]|$)'
+        - nist_quantum_security_level_eq: 5
+    if_unsatisfied:
+      now: acceptable
+      mandated: disallowed
+  - id: signatures
+    source: "CNSA 2.0 ML-DSA-87, LMS, or XMSS"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - signature
+    satisfied_when:
+      any_of:
+        - name_matches: '(?i)ml-?dsa-?87(?:[^0-9]|$)'
+        - name_matches: '(?i)(?:^|[^a-z])lms(?:[^a-z]|$)'
+        - name_matches: '(?i)(?:^|[^a-z])xmss(?:[^a-z]|$)'
+    if_unsatisfied:
+      now: acceptable
+      mandated: disallowed
+  - id: aes-256
+    source: "CNSA 2.0 AES-256"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - ae
+    satisfied_when:
+      name_matches: '(?i)aes[^a-z0-9]{0,3}256(?:[^0-9]|$)'
+    if_unsatisfied:
+      now: acceptable
+      mandated: disallowed
+  - id: sha-384-or-512
+    source: "CNSA 2.0 SHA-384 or SHA-512"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - hash
+    satisfied_when:
+      name_matches: '(?i)sha(?:[^a-z0-9]{0,3})?(?:2|3)?(?:[^a-z0-9]{0,3})?(?:384|512)(?:[^0-9]|$)'
+    if_unsatisfied:
+      now: acceptable
+      mandated: disallowed
+  - id: firmware-signing
+    source: "CNSA 2.0 firmware and software signing"
+    required: true
+    quantifier: any
+    match:
+      evidence: cbom
+      property:
+        name: pqc:evidence
+        value: firmware-signing
+    satisfied_when:
+      any_of:
+        - name_matches: '(?i)ml-?dsa-?87(?:[^0-9]|$)'
+        - name_matches: '(?i)(?:^|[^a-z])lms(?:[^a-z]|$)'
+        - name_matches: '(?i)(?:^|[^a-z])xmss(?:[^a-z]|$)'
+    if_unsatisfied:
+      now: acceptable
+      mandated: disallowed
+  - id: fips-140-validated-module
+    source: "CNSA 2.0 validated cryptographic module"
+    required: true
+    quantifier: any
+    match:
+      evidence: cbom
+      property:
+        name: pqc:evidence
+        value: fips-140-validated
+    satisfied_when:
+      present: true
+    if_unsatisfied:
+      now: acceptable
+      acquisitions: disallowed

@@ -1,0 +1,64 @@
+---
+id: nist-ir-8547-high-impact
+authority: >-
+  NIST IR 8547 for the systems bound by EO 14412 and OMB M-26-15.
+  High-value and high-impact systems use post-quantum key establishment
+  by 31 December 2030, post-quantum signatures by 31 December 2031,
+  and TLS 1.3 from 2 January 2030. Scope this profile with the inventory
+  groups high-impact or hva.
+scope:
+  groups:
+    - high-impact
+    - hva
+milestones:
+  - id: now
+    date: "2026-12-01"
+  - id: tls13
+    date: "2030-01-02"
+  - id: key_establishment
+    date: "2031-01-01"
+  - id: signatures
+    date: "2032-01-01"
+controls:
+  - id: key-establishment
+    source: "OMB M-26-15 key establishment by 2030-12-31"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - kem
+        - key-agree
+    satisfied_when:
+      pqc_algorithm: true
+    if_unsatisfied:
+      now: acceptable
+      key_establishment: disallowed
+  - id: digital-signatures
+    source: "OMB M-26-15 digital signatures by 2031-12-31"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - signature
+    satisfied_when:
+      pqc_algorithm: true
+    if_unsatisfied:
+      now: acceptable
+      signatures: disallowed
+  - id: tls13
+    source: "OMB M-26-15 TLS 1.3 by 2030-01-02"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: protocol
+      protocol_type: tls
+    satisfied_when:
+      protocol_version: "1.3"
+    if_unsatisfied:
+      now: acceptable
+      tls13: disallowed

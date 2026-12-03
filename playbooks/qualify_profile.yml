@@ -1,0 +1,108 @@
+---
+# Qualify discovery output against a framework profile.
+#
+# Extra vars:
+#   pqc_profile: nist-ir-8547 | nist-ir-8547-high-impact | cnsa-2.0 |
+#                bsi-tr-02102-1 | eu-pqc-high-risk | pci-dss-12.3.3
+#   pqc_cbom_file: one CycloneDX CBOM, or
+#   pqc_report_dir: a directory of *.cbom.json files
+#   pqc_cff_file: optional CFF beside a single CBOM
+#   pqc_as_of: ISO date; omitted means the scan timestamp
+#   pqc_profile_groups: inventory groups. Profiles scoped to "all" ignore this.
+#                       high-impact and hva select nist-ir-8547-high-impact.
+#                       finance and critical-infrastructure select eu-pqc-high-risk.
+#                       cardholder and pci select pci-dss-12.3.3.
+#   pqc_profile_output_dir: where decision JSON is written
+#                           (default /tmp/pqc-reports/profiles/<profile>)
+
+- name: Qualify cryptographic evidence against a framework profile
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Require a profile id
+      ansible.builtin.assert:
+        that:
+          - pqc_profile is defined
+          - pqc_profile | length > 0
+        fail_msg: >-
+          Pass pqc_profile. Ids: nist-ir-8547, nist-ir-8547-high-impact,
+          cnsa-2.0, bsi-tr-02102-1, eu-pqc-high-risk, pci-dss-12.3.3.
+
+    - name: Require a CBOM file or a report directory
+      ansible.builtin.assert:
+        that:
+          - pqc_cbom_file is defined or pqc_report_dir is defined
+        fail_msg: Pass pqc_cbom_file or pqc_report_dir.
+
+    - name: Apply the default output directory unless one was passed in
+      ansible.builtin.set_fact:
+        pqc_profile_output_dir: >-
+          {{ pqc_profile_output_dir
+             | default('/tmp/pqc-reports/profiles/' ~ pqc_profile) }}
+        pqc_profile_groups: "{{ pqc_profile_groups | default([]) }}"
+        pqc_as_of: "{{ pqc_as_of | default('') }}"
+
+    - name: Ensure the output directory exists
+      ansible.builtin.file:
+        path: "{{ pqc_profile_output_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Qualify one CBOM
+      pqc.ansible.qualify_profile:
+        profile: "{{ pqc_profile }}"
+        cbom_file: "{{ pqc_cbom_file }}"
+        cff_file: "{{ pqc_cff_file | default(omit) }}"
+        as_of: "{{ pqc_as_of }}"
+        groups: "{{ pqc_profile_groups }}"
+        output_file: >-
+          {{ pqc_profile_output_dir }}/{{ pqc_cbom_file | basename
+             | regex_replace('\.cbom\.json$', '.json') }}
+      when: pqc_cbom_file is defined
+      register: _pqc_one
+
+    - name: Find CBOM documents in the report directory
+      ansible.builtin.find:
+        paths: "{{ pqc_report_dir }}"
+        patterns:
+          - "*.cbom.json"
+      when: pqc_report_dir is defined and pqc_cbom_file is not defined
+      register: _pqc_cboms
+
+    - name: Qualify each CBOM in the report directory
+      pqc.ansible.qualify_profile:
+        profile: "{{ pqc_profile }}"
+        cbom_file: "{{ item.path }}"
+        as_of: "{{ pqc_as_of }}"
+        groups: "{{ pqc_profile_groups }}"
+        output_file: >-
+          {{ pqc_profile_output_dir }}/{{ item.path | basename
+             | regex_replace('\.cbom\.json$', '.json') }}
+      loop: "{{ _pqc_cboms.files | default([]) }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+      when: pqc_report_dir is defined and pqc_cbom_file is not defined
+      register: _pqc_many
+
+    - name: Report the single-host verdict
+      ansible.builtin.debug:
+        msg: >-
+          {{ _pqc_one.decision.host | default('host') }}
+          {{ _pqc_one.decision.profile }}
+          {{ _pqc_one.decision.verdict }}
+          (allow_now={{ _pqc_one.decision.allow_now }}).
+          Wrote {{ _pqc_one.output_file }}.
+      when: pqc_cbom_file is defined
+
+    - name: Report directory verdicts
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.decision.host | default(item.item.path | basename) }}
+          {{ item.decision.verdict }}
+          (allow_now={{ item.decision.allow_now }})
+      loop: "{{ _pqc_many.results | default([]) | rejectattr('skipped', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.decision.host | default('host') }}"
+      when: pqc_report_dir is defined and pqc_cbom_file is not defined

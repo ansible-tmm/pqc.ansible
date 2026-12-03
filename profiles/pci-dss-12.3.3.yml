@@ -1,0 +1,49 @@
+---
+id: pci-dss-12.3.3
+authority: >-
+  PCI DSS v4.0.1 requirement 12.3.3. The requirement is an annual inventory
+  of cipher suites and protocols, their purpose and where they are used,
+  and a documented strategy for anticipated cryptographic change. It does
+  not name post-quantum algorithms or a migration year. This profile checks
+  the inventory evidence only. Judge the algorithms with nist-ir-8547.
+  Scope this profile with the inventory groups cardholder or pci.
+scope:
+  groups:
+    - cardholder
+    - pci
+milestones:
+  - id: now
+    date: "2026-12-01"
+controls:
+  - id: inventory-present
+    source: "PCI DSS 12.3.3 inventory"
+    required: true
+    quantifier: document
+    match:
+      evidence: document
+    satisfied_when:
+      cbom_component_count_gt: 0
+    if_unsatisfied:
+      now: disallowed
+  - id: cipher-suites-located
+    source: "PCI DSS 12.3.3 purpose and where used"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: protocol
+      protocol_type: tls
+    satisfied_when:
+      cipher_suites_present: true
+    if_unsatisfied:
+      now: disallowed
+  - id: reviewed-within-12-months
+    source: "PCI DSS 12.3.3 review at least every 12 months"
+    required: true
+    quantifier: document
+    match:
+      evidence: document
+    satisfied_when:
+      reviewed_within_days: 365
+    if_unsatisfied:
+      now: disallowed
