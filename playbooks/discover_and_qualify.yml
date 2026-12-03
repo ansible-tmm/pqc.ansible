@@ -1,0 +1,161 @@
+---
+# Scan hosts, write one CBOM per host, and judge those CBOMs against the
+# framework profiles. The scan does not change the host.
+#
+# Extra vars:
+#   pqc_report_dir: directory for CBOMs, decision JSON, and the fleet report
+#                   (default /tmp/pqc-reports)
+#   pqc_profiles: profile ids. A JSON list or a comma-separated string.
+#                 Default is the six profiles shipped in profiles/.
+#   pqc_as_of: ISO date used for every profile. Omitted means each CBOM timestamp.
+#
+# localhost is the controller and is not scanned. On Automation Controller,
+# run this as one job. The report is written on the execution node.
+#
+#   ansible-playbook playbooks/discover_and_qualify.yml -i inventory.yml
+
+- name: Read cryptographic posture
+  hosts: all:!localhost
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: pqc.ansible.crypto_posture_snapshot
+
+- name: Score each host and write a CBOM
+  hosts: all:!localhost
+  gather_facts: false
+
+  tasks:
+    - name: Apply report defaults
+      ansible.builtin.include_tasks: tasks/profile_report_defaults.yml
+
+    - name: Name the CBOM file for this host
+      ansible.builtin.set_fact:
+        pqc_cbom_stem: "{{ inventory_hostname | regex_replace('[^A-Za-z0-9._-]', '_') }}"
+
+    - name: Normalize the scan to findings
+      pqc.ansible.normalize_pqc:
+        crypto_report: "{{ pqc_crypto_report }}"
+      register: pqc_normalized
+
+    - name: Record the host view for the profile report
+      ansible.builtin.set_fact:
+        pqc_summary: "{{ pqc_normalized.summary }}"
+        pqc_profile_host: "{{ {
+          'name': inventory_hostname,
+          'stem': pqc_cbom_stem,
+          'groups': group_names,
+          'summary': pqc_normalized.summary,
+          'policy': (pqc_crypto_policy | default({})).profile | default('unknown'),
+          'fips_enabled': (pqc_crypto_policy | default({})).fips_enabled | default(false),
+          'first_kex': pqc_sshd_first_kex | default({}),
+          'backends': (pqc_crypto_policy | default({})).backends | default([]),
+          'cbom_file': pqc_report_dir ~ '/' ~ pqc_cbom_stem ~ '.cbom.json'
+        } }}"
+
+    - name: Write the CBOM on the controller
+      pqc.ansible.generate_cbom:
+        crypto_report: "{{ pqc_crypto_report }}"
+        output_file: "{{ pqc_report_dir }}/{{ pqc_cbom_stem }}.cbom.json"
+      delegate_to: localhost
+
+    - name: Show the readiness score
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}:
+          {{ pqc_normalized.summary.compliance_score }}%
+          ({{ pqc_normalized.summary.pass }} pass /
+          {{ pqc_normalized.summary.fail }} fail).
+          CBOM {{ pqc_report_dir }}/{{ pqc_cbom_stem }}.cbom.json
+
+- name: Judge the CBOMs and write the profile report
+  hosts: localhost
+  connection: local
+  gather_facts: true
+
+  tasks:
+    - name: Apply report defaults
+      ansible.builtin.include_tasks: tasks/profile_report_defaults.yml
+
+    - name: Start the scanned host list empty
+      ansible.builtin.set_fact:
+        pqc_scanned_hosts: []
+
+    - name: Record hosts that produced a scan
+      ansible.builtin.set_fact:
+        pqc_scanned_hosts: "{{ pqc_scanned_hosts + [item] }}"
+      loop: "{{ groups['all'] | difference(['localhost']) }}"
+      when: hostvars[item].pqc_profile_host is defined
+
+    - name: Require at least one scanned host
+      ansible.builtin.assert:
+        that:
+          - pqc_scanned_hosts | length > 0
+        fail_msg: >-
+          No host produced a cryptographic posture report.
+          Limit the run to the RHEL hosts and leave localhost out of the limit.
+
+    - name: Start the host and profile pair list empty
+      ansible.builtin.set_fact:
+        pqc_profile_pairs: []
+
+    - name: Pair each scanned host with each profile
+      ansible.builtin.set_fact:
+        pqc_profile_pairs: "{{ pqc_profile_pairs + [{'host': item.0, 'profile': item.1}] }}"
+      loop: "{{ pqc_scanned_hosts | product(pqc_profiles) | list }}"
+      loop_control:
+        label: "{{ item.0 }} {{ item.1 }}"
+
+    - name: Qualify each CBOM against each profile
+      pqc.ansible.qualify_profile:
+        profile: "{{ item.profile }}"
+        cbom_file: "{{ hostvars[item.host].pqc_profile_host.cbom_file }}"
+        as_of: "{{ omit if (pqc_as_of | length) == 0 else pqc_as_of }}"
+        groups: "{{ hostvars[item.host].pqc_profile_host.groups }}"
+        output_file: >-
+          {{ pqc_report_dir }}/profiles/{{ item.profile }}/{{
+          hostvars[item.host].pqc_profile_host.stem }}.json
+      loop: "{{ pqc_profile_pairs }}"
+      loop_control:
+        label: "{{ item.host }} {{ item.profile }}"
+      register: pqc_qualifications
+
+    - name: Build the fleet report
+      ansible.builtin.set_fact:
+        pqc_profile_report: "{{ lookup('template', 'profile_report_data.json.j2') | from_json }}"
+
+    - name: Write the HTML report
+      ansible.builtin.template:
+        src: profile_report.html.j2
+        dest: "{{ pqc_report_dir }}/profile-report.html"
+        mode: "0644"
+
+    - name: Write the JSON report
+      ansible.builtin.template:
+        src: profile_report.json.j2
+        dest: "{{ pqc_report_dir }}/profile-report.json"
+        mode: "0644"
+
+    - name: Show profile verdicts
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.host }} {{ item.profile }} as of {{ item.as_of }}:
+          {{ item.verdict }} (milestone {{ item.current_milestone | default('n/a') }})
+      loop: "{{ pqc_profile_report.verdicts }}"
+      loop_control:
+        label: "{{ item.host }} {{ item.profile }}"
+
+    - name: Show the report paths
+      ansible.builtin.debug:
+        msg:
+          html: "{{ pqc_report_dir }}/profile-report.html"
+          json: "{{ pqc_report_dir }}/profile-report.json"
+
+    - name: Publish the verdict summary for Automation Controller
+      ansible.builtin.set_stats:
+        data:
+          pqc_profile_report_html: "{{ pqc_report_dir }}/profile-report.html"
+          pqc_profile_report_json: "{{ pqc_report_dir }}/profile-report.json"
+          pqc_verdicts: "{{ pqc_profile_report.verdicts }}"
+        per_host: false

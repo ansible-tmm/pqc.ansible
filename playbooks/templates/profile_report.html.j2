@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PQC framework profile report</title>
+    <style>
+        @page { size: A4; margin: 16mm; }
+        :root {
+            --rh-red: #ee0000; --rh-black: #151515; --rh-white: #ffffff;
+            --rh-gray-100: #f5f5f5; --rh-gray-200: #e0e0e0; --rh-gray-300: #d2d2d2;
+            --rh-gray-500: #6a6e73; --rh-gray-600: #4f5255;
+            --rh-green-100: #e9f5e6; --rh-green-500: #3e8635; --rh-green-700: #1e4f18;
+            --rh-orange-100: #fef6e0; --rh-orange-500: #f0ab00; --rh-orange-700: #795600;
+            --rh-danger-100: #fce8e6; --rh-danger-500: #c9190b; --rh-danger-700: #7d1007;
+            --rh-blue-100: #e7f1fa; --rh-blue-500: #06c;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: "Red Hat Text", "Liberation Sans", sans-serif; background: var(--rh-gray-100); color: var(--rh-black); line-height: 1.5; font-size: 14px; }
+        h1, h2, h3 { font-family: "Red Hat Display", "Liberation Sans", sans-serif; }
+        .mono { font-family: "Red Hat Mono", "Liberation Mono", monospace; font-size: 0.82rem; }
+        .topbar { background: var(--rh-black); padding: 12px 0; border-bottom: 3px solid var(--rh-red); }
+        .topbar .inner, .hero .inner, .container { max-width: 1100px; margin: 0 auto; padding-left: 32px; padding-right: 32px; }
+        .topbar .inner { display: flex; align-items: center; gap: 16px; }
+        .topbar .wordmark { color: #d2d2d2; font-size: 0.82rem; }
+        .topbar .divider { width: 1px; height: 24px; background: #4f5255; }
+        .topbar .rh-text { color: var(--rh-white); font-weight: 700; font-size: 0.9rem; }
+        .hero { background: linear-gradient(135deg, var(--rh-black) 0%, #2b2b2b 100%); color: var(--rh-white); padding: 36px 0 32px; }
+        .hero h1 { font-size: 1.7rem; font-weight: 700; margin-bottom: 6px; }
+        .hero .subtitle { color: var(--rh-gray-300); font-size: 0.9rem; }
+        .container { padding-top: 28px; padding-bottom: 28px; }
+        .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px; margin-bottom: 28px; }
+        .card { background: var(--rh-white); border-radius: 6px; padding: 18px 16px; border-top: 3px solid var(--rh-gray-300); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        .card.allow { border-top-color: var(--rh-green-500); }
+        .card.deprecated { border-top-color: var(--rh-orange-500); }
+        .card.deny { border-top-color: var(--rh-danger-500); }
+        .card.not_applicable { border-top-color: var(--rh-gray-500); }
+        .card .num { font-size: 1.8rem; font-weight: 900; line-height: 1.1; }
+        .card.allow .num { color: var(--rh-green-500); }
+        .card.deprecated .num { color: var(--rh-orange-700); }
+        .card.deny .num { color: var(--rh-danger-500); }
+        .card .lbl { font-size: 0.72rem; color: var(--rh-gray-500); text-transform: uppercase; letter-spacing: 0.6px; margin-top: 4px; }
+        section { margin-bottom: 36px; }
+        section h2 { font-size: 1.15rem; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 2px solid var(--rh-red); }
+        h3 { font-size: 0.95rem; margin: 18px 0 8px; }
+        .meta { color: var(--rh-gray-600); font-size: 0.85rem; margin-bottom: 12px; }
+        table { width: 100%; border-collapse: collapse; background: var(--rh-white); border-radius: 6px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); font-size: 0.84rem; margin-bottom: 12px; }
+        th { background: var(--rh-black); color: var(--rh-white); padding: 8px 12px; text-align: left; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.5px; }
+        td { padding: 8px 12px; border-bottom: 1px solid var(--rh-gray-200); vertical-align: top; }
+        tr:last-child td { border-bottom: none; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 2px; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+        .badge.allow, .badge.pass, .badge.acceptable { background: var(--rh-green-500); color: var(--rh-white); }
+        .badge.deprecated { background: var(--rh-orange-500); color: var(--rh-black); }
+        .badge.deny, .badge.disallowed, .badge.classical { background: var(--rh-danger-500); color: var(--rh-white); }
+        .badge.not_applicable, .badge.not_checked, .badge.unknown, .badge.absent { background: var(--rh-gray-500); color: var(--rh-white); }
+        .badge.hybrid { background: var(--rh-orange-500); color: var(--rh-black); }
+        .badge.pqc_only { background: var(--rh-green-500); color: var(--rh-white); }
+        .note { color: var(--rh-gray-600); font-size: 0.82rem; margin: 6px 0 10px; }
+        .decision { background: var(--rh-white); border-radius: 6px; padding: 14px 16px 8px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        footer { text-align: center; color: var(--rh-gray-500); font-size: 0.72rem; padding: 20px 32px 28px; }
+        @media print { body { background: var(--rh-white); } .card, table, .decision { box-shadow: none; } }
+    </style>
+</head>
+<body>
+    <div class="topbar"><div class="inner"><span class="rh-text">PQC</span><div class="divider"></div><span class="wordmark">Framework profile report</span></div></div>
+    <div class="hero"><div class="inner">
+        <h1>PQC framework profile report</h1>
+        <div class="subtitle">
+            Generated {{ pqc_profile_report.generated_at | e }}.
+            {% if pqc_profile_report.as_of %}
+            Judged as of {{ pqc_profile_report.as_of | e }}.
+            {% else %}
+            Each host is judged on the timestamp in its CBOM.
+            {% endif %}
+            Profiles: {{ pqc_profile_report.profiles | join(', ') | e }}.
+        </div>
+    </div></div>
+    <div class="container">
+        <div class="card-grid">
+            <div class="card"><div class="num">{{ pqc_profile_report.counts.hosts }}</div><div class="lbl">Hosts</div></div>
+            <div class="card allow"><div class="num">{{ pqc_profile_report.counts.allow }}</div><div class="lbl">Allow</div></div>
+            <div class="card deprecated"><div class="num">{{ pqc_profile_report.counts.deprecated }}</div><div class="lbl">Deprecated</div></div>
+            <div class="card deny"><div class="num">{{ pqc_profile_report.counts.deny }}</div><div class="lbl">Deny</div></div>
+            <div class="card not_applicable"><div class="num">{{ pqc_profile_report.counts.not_applicable }}</div><div class="lbl">Not applicable</div></div>
+        </div>
+
+        {% for row in pqc_profile_report.hosts %}
+        <section>
+            <h2>{{ row.host.name | e }}</h2>
+            <p class="meta">
+                Groups: {{ row.host.groups | join(', ') | e or 'none' }}.
+                Readiness {{ row.host.summary.compliance_score }}%
+                ({{ row.host.summary.pass }} pass / {{ row.host.summary.fail }} fail
+                of {{ row.host.summary.total }} checks).
+                Crypto-policy {{ row.host.policy | e }}.
+                FIPS {{ row.host.fips_enabled | string | e }}.
+                First KEX {{ row.host.first_kex.name | default('unavailable') | e }}
+                <span class="badge {{ row.host.first_kex.posture | default('unknown') | e }}">{{ row.host.first_kex.posture | default('unknown') | e }}</span>.
+                CBOM <span class="mono">{{ row.host.cbom_file | e }}</span>.
+            </p>
+            {% if row.host.backends %}
+            <table>
+                <thead><tr><th>Back-end</th><th>Posture</th><th>Path</th></tr></thead>
+                <tbody>
+                {% for backend in row.host.backends %}
+                    <tr>
+                        <td>{{ backend.name | e }}</td>
+                        <td><span class="badge {{ backend.posture | default('unknown') | e }}">{{ backend.posture | default('unknown') | e }}</span></td>
+                        <td class="mono">{{ backend.path | e }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+
+            {% for decision in row.decisions %}
+            <div class="decision">
+                <h3>
+                    {{ decision.profile | e }}
+                    <span class="badge {{ decision.verdict | e }}">{{ decision.verdict | e }}</span>
+                </h3>
+                <p class="note">
+                    As of {{ decision.as_of | e }}.
+                    Milestone {{ decision.current_milestone | e or 'n/a' }}.
+                    allow_now {{ 'yes' if decision.allow_now else 'no' }}.
+                    {% if decision.verdict == 'not_applicable' %}
+                    {{ decision.reason | default('') | e }}
+                    {% endif %}
+                </p>
+                {% if decision.verdict != 'not_applicable' and decision.milestones %}
+                <table>
+                    <thead><tr><th>Milestone</th><th>Date</th><th>Would allow</th></tr></thead>
+                    <tbody>
+                    {% for milestone in decision.milestones %}
+                        <tr>
+                            <td>{{ milestone.id | e }}</td>
+                            <td>{{ milestone.date | e }}</td>
+                            <td>{{ 'yes' if decision.allow_at.get(milestone.id) else 'no' }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% endif %}
+                {% if decision.verdict != 'not_applicable' and decision.controls %}
+                <table>
+                    <thead><tr><th>Control</th><th>Status</th><th>Matched</th><th>Gaps</th><th>Reason</th></tr></thead>
+                    <tbody>
+                    {% for control in decision.controls %}
+                        <tr>
+                            <td>{{ control.id | e }}</td>
+                            <td><span class="badge {{ control.status | e }}">{{ control.status | e }}</span></td>
+                            <td>{{ control.matched }}</td>
+                            <td>{{ control.gap_count }}</td>
+                            <td>{{ control.reason | e }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% endif %}
+                {% if decision.verdict != 'not_applicable' and decision.expiring %}
+                <table>
+                    <thead><tr><th>Asset leaving the current milestone</th><th>Control</th><th>Becomes</th><th>Date</th></tr></thead>
+                    <tbody>
+                    {% for item in decision.expiring %}
+                        <tr>
+                            <td class="mono">{{ item.asset | e }}</td>
+                            <td>{{ item.control | e }}</td>
+                            <td><span class="badge {{ item.becomes | e }}">{{ item.becomes | e }}</span></td>
+                            <td>{{ item.date | e }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </section>
+        {% endfor %}
+    </div>
+    <footer>
+        Read-only discovery. A deny from a missing pqc:evidence property means the CBOM did not record that evidence.
+        This report is demonstration output and is not a certification decision.
+    </footer>
+</body>
+</html>

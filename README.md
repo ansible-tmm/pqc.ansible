@@ -105,10 +105,18 @@ Host-probe conditions (os-release, `sshd -T`, `update-crypto-policies`, TLS hand
 
 ### Framework profiles
 
-`playbooks/qualify_profile.yml` compares a CBOM with one profile under `profiles/`. It writes a JSON decision and does not change the host. `verdict` is `allow`, `deprecated`, `deny`, or `not_applicable`.
+`playbooks/discover_and_qualify.yml` scans the RHEL hosts, writes one CBOM per host, and judges every CBOM against the profiles. It does not change the host. The fleet report is `profile-report.html` and `profile-report.json` under `pqc_report_dir` (default `/tmp/pqc-reports`). One decision JSON is also written at `profiles/<profile>/<host>.json`.
 
-| Profile | Applies when `pqc_profile_groups` contains |
-|---------|--------------------------------------------|
+```bash
+ansible-playbook playbooks/discover_and_qualify.yml -i inventory.yml
+```
+
+`verdict` is `allow`, `deprecated`, `deny`, or `not_applicable`. Omit `pqc_as_of` to judge each host on the timestamp in its CBOM. Pass `-e pqc_as_of=2036-01-01` to see a later milestone, or `-e pqc_profiles=nist-ir-8547,bsi-tr-02102-1` to judge a subset.
+
+`playbooks/qualify_profile.yml` compares an existing CBOM with one profile. Use it when the scan already wrote `*.cbom.json` files. Scoped profiles use the host's inventory groups. `qualify_profile.yml` reads those groups from `pqc_profile_groups`.
+
+| Profile | Applies when the host is in |
+|---------|------------------------------|
 | `nist-ir-8547` | every host |
 | `cnsa-2.0` | every host |
 | `bsi-tr-02102-1` | every host |
@@ -274,6 +282,7 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 
 | Playbook | Description |
 |----------|-------------|
+| `discover_and_qualify` | Read-only scan, one CBOM per host, and an HTML/JSON report against the framework profiles |
 | `remediate` | Discovery, then crypto-policy, nginx TLS groups, and SSH KEX. Later plays change the host |
 | `qualify_profile` | Score a CBOM or a directory of `*.cbom.json` files against one framework profile |
 | `remediate_from_cbom` | Evaluate a CBOM, apply the automatable plan, report manual interventions |
