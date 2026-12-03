@@ -58,9 +58,10 @@
   vars:
     _pub_algo: "{{ item.PublicKeyAlgorithm | default('unknown') }}"
     _risk: >-
-      {% set blob = (_pub_algo ~ ' ' ~ (item.SignatureAlgorithm | default(''))) | lower %}
-      {% if blob is search('(?:ml-?kem|mlkem|kyber|sntrup|dilithium|ml-?dsa|mldsa|sphincs|slh-?dsa|falcon|frodokem|mceliece|bike|hqc)') %}quantum_safe
-      {% else %}quantum_vulnerable{% endif %}
+      {{ [_pub_algo, item.SignatureAlgorithm | default('')]
+         | map('pqc.ansible.algorithm_posture')
+         | list
+         | pqc.ansible.strongest_posture }}
     _entry:
       path: "Cert:\\LocalMachine\\My\\{{ item.Thumbprint | default('unknown') }}"
       subject: "{{ item.Subject | default('unknown') }}"

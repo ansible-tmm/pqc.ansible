@@ -31,6 +31,54 @@
   failed_when: false
   when: pqc_collect_crypto_policy | bool
 
+- name: Read crypto-policy back-end files
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop: "{{ pqc_crypto_policy_backends }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: _pqc_backend_slurps
+  failed_when: false
+  when: pqc_collect_crypto_policy | bool
+
+- name: Read the OpenSSH server policy when the combined file is absent
+  ansible.builtin.slurp:
+    src: /etc/crypto-policies/back-ends/opensshserver.config
+  register: _pqc_openssh_server_backend
+  failed_when: false
+  when: pqc_collect_crypto_policy | bool
+
+- name: Classify each crypto-policy back-end
+  ansible.builtin.set_fact:
+    pqc_crypto_policy_backends_scored: "{{ pqc_crypto_policy_backends_scored | default([]) + [_row] }}"
+  loop: "{{ _pqc_backend_slurps.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  vars:
+    _primary_ok: "{{ item.content is defined and not (item.failed | default(false)) }}"
+    _server_ok: "{{ _pqc_openssh_server_backend.content is defined and not (_pqc_openssh_server_backend.failed | default(false)) }}"
+    _use_server: "{{ item.item.name == 'openssh' and not (_primary_ok | bool) and (_server_ok | bool) }}"
+    _text: >-
+      {{
+        (_pqc_openssh_server_backend.content | b64decode)
+        if (_use_server | bool)
+        else (item.content | default('') | b64decode)
+      }}
+    _present: "{{ (_primary_ok | bool) or (_use_server | bool) }}"
+    _path: >-
+      {{
+        '/etc/crypto-policies/back-ends/opensshserver.config'
+        if (_use_server | bool)
+        else item.item.path
+      }}
+    _posture: "{{ 'absent' if not (_present | bool) else (_text | pqc.ansible.text_posture) }}"
+    _row:
+      name: "{{ item.item.name }}"
+      path: "{{ _path }}"
+      present: "{{ _present | bool }}"
+      posture: "{{ _posture }}"
+  when: pqc_collect_crypto_policy | bool
+
 - name: Assemble crypto-policy facts
   ansible.builtin.set_fact:
     pqc_crypto_policy:
@@ -38,4 +86,5 @@
       fips_enabled: "{{ 'enabled' in (_pqc_fips_check.stdout | default('') | lower) }}"
       fips_output: "{{ _pqc_fips_check.stdout | default('') | trim }}"
       local_overrides: "{{ _pqc_local_policy_files.files | default([]) | map(attribute='path') | list }}"
+      backends: "{{ pqc_crypto_policy_backends_scored | default([]) }}"
   when: pqc_collect_crypto_policy | bool

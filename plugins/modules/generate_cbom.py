@@ -625,6 +625,7 @@ class CbomBuilder:
             'profile': profile,
             'fips_enabled': fips,
             'local_overrides': overrides,
+            'backends': policy_data.get('backends') or [],
         }
 
 
@@ -637,6 +638,12 @@ def transform_report(report):
 
     for cert in report.get('system_certificates', []):
         builder.add_certificate(cert, 'syscert')
+
+    for cert in report.get('nss_certificates', []):
+        builder.add_certificate(cert, 'nsscert')
+
+    for cert in report.get('java_certificates', []):
+        builder.add_certificate(cert, 'javacert')
 
     for cert in report.get('nginx_certificates', []):
         builder.add_certificate(cert, 'nginxcert')
@@ -676,6 +683,23 @@ def transform_report(report):
                 'name': 'rhel:crypto-policy:local-overrides',
                 'value': ','.join(str(o) for o in pd['local_overrides']),
             })
+        for backend in pd.get('backends') or []:
+            bom['properties'].append({
+                'name': 'rhel:crypto-policy:backend:%s' % backend.get('name', ''),
+                'value': str(backend.get('posture', 'unknown')),
+            })
+
+    first_kex = report.get('sshd_first_kex') or {}
+    if first_kex.get('name'):
+        bom.setdefault('properties', [])
+        bom['properties'].append({
+            'name': 'ssh:first-kex',
+            'value': str(first_kex.get('name', '')),
+        })
+        bom['properties'].append({
+            'name': 'ssh:first-kex:posture',
+            'value': str(first_kex.get('posture', 'unknown')),
+        })
 
     os_release = report.get('os_release') or {}
     if isinstance(os_release, dict) and os_release.get('id'):

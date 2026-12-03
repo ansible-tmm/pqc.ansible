@@ -50,6 +50,9 @@
         .badge.safe { background: var(--rh-green-500); color: var(--rh-white); }
         .badge.vulnerable { background: var(--rh-danger-500); color: var(--rh-white); }
         .badge.hybrid { background: var(--rh-orange-500); color: var(--rh-black); }
+        .badge.classical { background: var(--rh-danger-500); color: var(--rh-white); }
+        .badge.pqc_only { background: var(--rh-green-500); color: var(--rh-white); }
+        .badge.absent { background: var(--rh-gray-500); color: var(--rh-white); }
         .badge.info { background: var(--rh-blue-500); color: var(--rh-white); }
         .badge.unknown { background: var(--rh-gray-500); color: var(--rh-white); }
         .tag { display: inline-block; padding: 3px 10px; border-radius: 2px; font-family: 'Red Hat Mono', monospace; font-size: 0.72rem; font-weight: 500; }
@@ -87,11 +90,11 @@
         {%   set has_mlkem = tls_raw is regex('(?i)mlkem') %}
         {%   if has_mlkem %}{% set ns.pqc_ready = ns.pqc_ready + 1 %}{% else %}{% set ns.not_ready = ns.not_ready + 1 %}{% endif %}
         {%   set ns.total_ssh_keys = ns.total_ssh_keys + (r.ssh_host_keys | default([]) | length) %}
-        {%   set ns.vuln_ssh_keys = ns.vuln_ssh_keys + (r.ssh_host_keys | default([]) | selectattr('risk', 'eq', 'quantum_vulnerable') | list | length) %}
+        {%   set ns.vuln_ssh_keys = ns.vuln_ssh_keys + (r.ssh_host_keys | default([]) | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list | length) %}
         {%   set ns.total_certs = ns.total_certs + (r.system_certificates | default([]) | length) %}
-        {%   set ns.vuln_certs = ns.vuln_certs + (r.system_certificates | default([]) | selectattr('risk', 'eq', 'quantum_vulnerable') | list | length) %}
+        {%   set ns.vuln_certs = ns.vuln_certs + (r.system_certificates | default([]) | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list | length) %}
         {%   set ns.total_tls = ns.total_tls + (r.tls_services | default([]) | length) %}
-        {%   set ns.vuln_tls = ns.vuln_tls + (r.tls_services | default([]) | selectattr('key_exchange_risk', 'eq', 'quantum_vulnerable') | list | length) %}
+        {%   set ns.vuln_tls = ns.vuln_tls + (r.tls_services | default([]) | selectattr('key_exchange_risk', 'in', ['classical', 'quantum_vulnerable']) | list | length) %}
         {%   set ns.total_nginx = ns.total_nginx + (r.nginx_certificates | default([]) | length) %}
         {%   set _cff_summary = _pqc_cff_by_host.get(r.host, {}).summary | default({}) %}
         {%   if _cff_summary | length > 0 %}
@@ -137,11 +140,11 @@
                 {%   set tls_raw = r.openssl_tls1_3_groups | default('') %}
                 {%   set has_mlkem = tls_raw is regex('(?i)mlkem') %}
                 {%   set h_ssh = r.ssh_host_keys | default([]) %}
-                {%   set h_ssh_v = h_ssh | selectattr('risk', 'eq', 'quantum_vulnerable') | list | length %}
+                {%   set h_ssh_v = h_ssh | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list | length %}
                 {%   set h_certs = r.system_certificates | default([]) %}
-                {%   set h_certs_v = h_certs | selectattr('risk', 'eq', 'quantum_vulnerable') | list | length %}
+                {%   set h_certs_v = h_certs | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list | length %}
                 {%   set h_tls = r.tls_services | default([]) %}
-                {%   set h_tls_v = h_tls | selectattr('key_exchange_risk', 'eq', 'quantum_vulnerable') | list | length %}
+                {%   set h_tls_v = h_tls | selectattr('key_exchange_risk', 'in', ['classical', 'quantum_vulnerable']) | list | length %}
                 {%   set h_cff_summary = _pqc_cff_by_host.get(r.host, {}).summary | default({}) %}
                 {%   set h_cbom_components = (_pqc_cbom_by_host.get(r.host, {}).cbom | default({})).components | default([]) %}
                 <tr>
@@ -218,7 +221,7 @@
                 {% set h_certs = r.system_certificates | default([]) %}
                 {% if h_certs | length > 0 %}
                 <div class="host-sub">
-                    <h4>Certificates ({{ h_certs | selectattr('risk', 'eq', 'quantum_vulnerable') | list | length }} vulnerable / {{ h_certs | length }} total)</h4>
+                    <h4>Certificates ({{ h_certs | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list | length }} vulnerable / {{ h_certs | length }} total)</h4>
                     <table><thead><tr><th>Path</th><th>Algorithm</th><th>Size</th><th>Expires</th><th>Risk</th></tr></thead><tbody>
                     {% for cert in h_certs %}
                     <tr><td class="mono" style="font-size:0.72rem;">{{ cert.path }}</td><td>{{ cert.public_key_algorithm }}</td><td>{{ cert.public_key_size }}</td><td style="font-size:0.78rem;">{{ cert.expires }}</td><td><span class="badge {{ cert.risk | replace('quantum_', '') }}">{{ cert.risk | replace('_', ' ') }}</span></td></tr>

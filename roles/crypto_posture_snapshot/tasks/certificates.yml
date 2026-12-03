@@ -46,9 +46,10 @@
     _pub_algo: "{{ _out | regex_search('Public Key Algorithm: (.+)', '\\1') | default(['unknown'], true) | first | trim }}"
     _pub_size: "{{ _out | regex_search('Public-Key: \\((\\d+) bit\\)', '\\1') | default(['0'], true) | first | trim }}"
     _risk: >-
-      {% set blob = (_pub_algo ~ ' ' ~ _sig_algo) | lower %}
-      {% if blob is search('(?:ml-?kem|mlkem|kyber|sntrup|dilithium|ml-?dsa|mldsa|sphincs|slh-?dsa|falcon|frodokem|mceliece|bike|hqc)') %}quantum_safe
-      {% else %}quantum_vulnerable{% endif %}
+      {{ [_pub_algo, _sig_algo]
+         | map('pqc.ansible.algorithm_posture')
+         | list
+         | pqc.ansible.strongest_posture }}
     _entry:
       path: "{{ item.item.path }}"
       subject: "{{ _subject }}"

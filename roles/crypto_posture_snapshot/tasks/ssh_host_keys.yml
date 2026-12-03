@@ -36,12 +36,7 @@
   vars:
     _parts: "{{ item.stdout.split() }}"
     _algo: "{{ _parts[-1] | regex_replace('[()]', '') }}"
-    _risk: >-
-      {% set _pqc = '(?:ml-?kem|mlkem|kyber|sntrup|dilithium|'
-          ~ 'ml-?dsa|mldsa|sphincs|slh-?dsa|falcon|'
-          ~ 'frodokem|mceliece|bike|hqc)' %}
-      {% if (_algo | lower) is search(_pqc) %}quantum_safe
-      {% else %}quantum_vulnerable{% endif %}
+    _risk: "{{ _algo | pqc.ansible.algorithm_posture }}"
     _entry:
       path: "{{ item.item.path }}"
       bits: "{{ _parts[0] | int }}"

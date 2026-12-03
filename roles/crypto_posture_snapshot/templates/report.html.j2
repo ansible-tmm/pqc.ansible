@@ -54,6 +54,9 @@
         .badge.safe { background: var(--rh-green-500); color: var(--rh-white); }
         .badge.vulnerable { background: var(--rh-danger-500); color: var(--rh-white); }
         .badge.hybrid { background: var(--rh-orange-500); color: var(--rh-black); }
+        .badge.classical { background: var(--rh-danger-500); color: var(--rh-white); }
+        .badge.pqc_only { background: var(--rh-green-500); color: var(--rh-white); }
+        .badge.absent { background: var(--rh-gray-500); color: var(--rh-white); }
         .badge.info { background: var(--rh-blue-500); color: var(--rh-white); }
         .badge.unknown { background: var(--rh-gray-500); color: var(--rh-white); }
         .tag-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -93,11 +96,13 @@
         {%   endif %}
         {% endfor %}
         {% set ssh_keys = pqc_crypto_report.ssh_host_keys | default([]) %}
-        {% set ssh_vuln = ssh_keys | selectattr('risk', 'eq', 'quantum_vulnerable') | list %}
+        {% set ssh_vuln = ssh_keys | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list %}
         {% set sys_certs = pqc_crypto_report.system_certificates | default([]) %}
-        {% set certs_vuln = sys_certs | selectattr('risk', 'eq', 'quantum_vulnerable') | list %}
+        {% set nss_certs = pqc_crypto_report.nss_certificates | default([]) %}
+        {% set java_certs = pqc_crypto_report.java_certificates | default([]) %}
+        {% set certs_vuln = (sys_certs + nss_certs + java_certs) | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list %}
         {% set tls_svcs = pqc_crypto_report.tls_services | default([]) %}
-        {% set tls_vuln = tls_svcs | selectattr('key_exchange_risk', 'eq', 'quantum_vulnerable') | list %}
+        {% set tls_vuln = tls_svcs | selectattr('key_exchange_risk', 'in', ['classical', 'quantum_vulnerable']) | list %}
         {% set policy = pqc_crypto_report.crypto_policy | default({}) %}
 
         {# ── Summary ── #}
@@ -117,7 +122,7 @@
                     <div class="lbl">Vulnerable SSH Keys</div>
                 </div>
                 <div class="card {{ 'danger' if certs_vuln | length > 0 else 'safe' }}">
-                    <div class="num {{ 'danger' if certs_vuln | length > 0 else 'safe' }}">{{ certs_vuln | length }} / {{ sys_certs | length }}</div>
+                    <div class="num {{ 'danger' if certs_vuln | length > 0 else 'safe' }}">{{ certs_vuln | length }} / {{ (sys_certs + nss_certs + java_certs) | length }}</div>
                     <div class="lbl">Vulnerable Certificates</div>
                 </div>
                 <div class="card {{ 'danger' if tls_vuln | length > 0 else 'safe' }}">
@@ -144,6 +149,13 @@
                 </td></tr>
                 {% if policy.local_overrides | default([]) | length > 0 %}
                 <tr><td style="font-weight:600;">Local Overrides</td><td class="mono">{{ policy.local_overrides | join(', ') }}</td></tr>
+                {% endif %}
+                {% if policy.backends | default([]) | length > 0 %}
+                <tr><td style="font-weight:600;">Back-ends</td><td>
+                    {% for backend in policy.backends %}
+                    <span class="badge {{ backend.posture }}">{{ backend.name }} {{ backend.posture | replace('_', ' ') }}</span>
+                    {% endfor %}
+                </td></tr>
                 {% endif %}
             </table>
         </section>
@@ -238,6 +250,48 @@
             {% else %}<div class="empty">No certificates found on disk</div>{% endif %}
         </section>
 
+        <section>
+            <h2>NSS Trust Store</h2>
+            {% if nss_certs | length > 0 %}
+            <table>
+                <thead><tr><th>Nickname</th><th>Subject</th><th>Public Key</th><th>Size</th><th>Expires</th><th>Posture</th></tr></thead>
+                <tbody>
+                {% for cert in nss_certs %}
+                <tr>
+                    <td class="mono" style="font-size:0.72rem;">{{ cert.path }}</td>
+                    <td>{{ cert.subject }}</td>
+                    <td>{{ cert.public_key_algorithm }}</td>
+                    <td>{{ cert.public_key_size }}</td>
+                    <td style="font-size:0.8rem;">{{ cert.expires }}</td>
+                    <td><span class="badge {{ cert.risk }}">{{ cert.risk | replace('_', ' ') }}</span></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<div class="empty">No NSS certificates collected</div>{% endif %}
+        </section>
+
+        <section>
+            <h2>Java Trust Store</h2>
+            {% if java_certs | length > 0 %}
+            <table>
+                <thead><tr><th>Alias</th><th>Subject</th><th>Public Key</th><th>Size</th><th>Expires</th><th>Posture</th></tr></thead>
+                <tbody>
+                {% for cert in java_certs %}
+                <tr>
+                    <td class="mono" style="font-size:0.72rem;">{{ cert.path }}</td>
+                    <td>{{ cert.subject }}</td>
+                    <td>{{ cert.public_key_algorithm }}</td>
+                    <td>{{ cert.public_key_size }}</td>
+                    <td style="font-size:0.8rem;">{{ cert.expires }}</td>
+                    <td><span class="badge {{ cert.risk }}">{{ cert.risk | replace('_', ' ') }}</span></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<div class="empty">No Java certificates collected</div>{% endif %}
+        </section>
+
         {# ── TLS Services ── #}
         <section>
             <h2>Active TLS Services</h2>
@@ -265,7 +319,7 @@
         <section>
             <h2>Nginx TLS Certificates</h2>
             <table>
-                <thead><tr><th>Path</th><th>Public Key</th><th>Size</th><th>Signature</th><th>Expires</th></tr></thead>
+                <thead><tr><th>Path</th><th>Public Key</th><th>Size</th><th>Signature</th><th>Expires</th><th>Posture</th></tr></thead>
                 <tbody>
                 {% for cert in pqc_crypto_report.nginx_certificates %}
                 <tr>
@@ -274,6 +328,7 @@
                     <td>{{ cert.public_key_size | default('—') }}</td>
                     <td class="mono">{{ cert.signature_algorithm | default('—') }}</td>
                     <td>{{ cert.not_after | default('—') }}</td>
+                    <td><span class="badge {{ cert.risk | default('unknown') }}">{{ cert.risk | default('unknown') | replace('_', ' ') }}</span></td>
                 </tr>
                 {% endfor %}
                 </tbody>
@@ -284,6 +339,11 @@
         {# ── SSH Config ── #}
         <section>
             <h2>SSH Daemon Configuration</h2>
+            {% set first_kex = pqc_crypto_report.sshd_first_kex | default({}) %}
+            {% if first_kex.name | default('') %}
+            <p>First key exchange: <span class="mono">{{ first_kex.name }}</span>
+            <span class="badge {{ first_kex.posture }}">{{ first_kex.posture | replace('_', ' ') }}</span></p>
+            {% endif %}
             {% set all_ssh = pqc_crypto_report.sshd_crypto_lines | default([]) %}
             {% if all_ssh | length > 0 %}
             <table>

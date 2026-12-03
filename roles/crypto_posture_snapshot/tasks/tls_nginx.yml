@@ -131,6 +131,11 @@
           cert_result.public_key_data.size | default(none)
           if cert_result.public_key_data is defined else none
         }}
+      risk: >-
+        {{ [cert_result.public_key | default(''), cert_result.signature_algorithm | default('')]
+           | map('pqc.ansible.algorithm_posture')
+           | list
+           | pqc.ansible.strongest_posture }}
   loop: "{{ pqc_x509_loop.results | default([]) }}"
   loop_control:
     loop_var: cert_result

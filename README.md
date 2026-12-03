@@ -4,7 +4,7 @@
 
 Post-Quantum Cryptography (PQC) readiness assessment and remediation for RHEL 8/9, delivered as an Ansible collection.
 
-Evaluates cryptographic posture across 8 categories using native OS tools, produces standards-aligned output (CFF v1.0.0 + CycloneDX v1.6 CBOM), and provides automated remediation through HashiCorp Vault as a Certificate Authority.
+Evaluates cryptographic posture with native OS tools, produces standards-aligned output (CFF v1.0.0 + CycloneDX v1.6 CBOM), and provides automated remediation through HashiCorp Vault as a Certificate Authority.
 
 | Property | Value |
 |----------|-------|
@@ -55,14 +55,18 @@ The `crypto_posture_snapshot` role scans targets without making changes:
 |----------|-----------------|
 | OS release | `/etc/os-release` for RHEL 10.1+ (native) or RHEL 10.0 and RHEL 9.7+ (transitional) |
 | OpenSSL runtime | Version, TLS 1.3 groups, `openssl list -kem-algorithms`, `openssl list -providers` |
-| System certificates | Public key algorithms across `/etc/pki` |
+| System certificates | Public key algorithm, size, and expiry under `/etc/pki/tls/certs`, `/etc/pki/ca-trust/source/anchors`, and `/etc/ssl/certs` |
+| NSS trust store | `certutil -L -d sql:/etc/pki/nssdb` (override with `pqc_nss_db`) |
+| Java trust store | `keytool -list` on `/etc/pki/java/cacerts`. The default store password is `changeit` and the task output is not logged |
 | nginx certificates | SSL cert chain algorithms |
 | Web TLS protocols | nginx `ssl_protocols` and Apache `SSLProtocol` must be TLS 1.3 only |
-| TLS services | Active listening ports, cipher suites, KEX, and a forced TLS 1.3 handshake on port 443 |
+| TLS services | Listeners on 443, 8443, 636, 993, and 995. Records the negotiated group, cipher, and a forced TLS 1.3 handshake |
 | SSH host keys | Key algorithms on disk and effective `HostKeyAlgorithms` |
-| sshd configuration | KEX, including whether `mlkem768x25519-sha256` is first, plus ciphers and MACs |
-| RHEL crypto-policy | Active policy. `TEST-PQ`, `PQ`, or `PQC` passes. On RHEL 10.1+, `DEFAULT` passes. `NO-PQ` fails |
+| sshd configuration | Effective KEX, ciphers, and MACs. Records whether `mlkem768x25519-sha256` is first, and the posture of the first KEX |
+| RHEL crypto-policy | Active policy name, FIPS mode, and the OpenSSL, OpenSSH, GnuTLS, NSS, and Java files in `/etc/crypto-policies/back-ends/`. A missing `openssh.config` falls back to `opensshserver.config` |
 | Packages | OpenSSL versions, `dnf-plugin-multisig`, `pqrpm`, and RPMv6 signature support |
+
+Each algorithm is labeled `hybrid` (for example `X25519MLKEM768`), `pqc_only` (for example `ML-KEM-768`), or `classical`. A back-end or key exchange that is only classical fails even when the crypto-policy name passes. Set `pqc_collect_nss_certs` or `pqc_collect_java_certs` to `false` to skip a trust store.
 
 The `crypto_posture_snapshot_windows` role scans Windows hosts over WinRM,
 without making changes:
@@ -82,9 +86,9 @@ included yet.
 
 ### Output Formats
 
-- **Common Findings Format (CFF) v1.0.0** — structured JSON for compliance dashboards
-- **CycloneDX v1.6 CBOM** — cryptographic asset inventory conforming to ECMA-424
-- **HTML/PDF reports** — per-host and fleet aggregate reports
+- **Common Findings Format (CFF) v1.0.0** — structured JSON from `normalize_pqc`
+- **CycloneDX v1.6 CBOM** — cryptographic asset inventory from `generate_cbom`
+- **Profile decision JSON** — `qualify_profile` result for one host and one framework profile
 
 ### CBOM Ingestion
 
@@ -98,6 +102,28 @@ included yet.
 The condition-to-role mapping is overridable with the `remediation_map` option, so any condition class can point at your own role. `pqc.ansible.remediate_from_plan` applies the automatable portion of the plan and reports the manual portion.
 
 Host-probe conditions (os-release, `sshd -T`, `update-crypto-policies`, TLS handshake probes) are not evaluated from a CBOM — a CBOM cannot express them; they stay in the discovery path.
+
+### Framework profiles
+
+`playbooks/qualify_profile.yml` compares a CBOM with one profile under `profiles/`. It writes a JSON decision and does not change the host. `verdict` is `allow`, `deprecated`, `deny`, or `not_applicable`.
+
+| Profile | Applies when `pqc_profile_groups` contains |
+|---------|--------------------------------------------|
+| `nist-ir-8547` | every host |
+| `cnsa-2.0` | every host |
+| `bsi-tr-02102-1` | every host |
+| `nist-ir-8547-high-impact` | `high-impact` or `hva` |
+| `eu-pqc-high-risk` | `finance` or `critical-infrastructure` |
+| `pci-dss-12.3.3` | `cardholder` or `pci` |
+
+```bash
+ansible-playbook playbooks/qualify_profile.yml \
+  -e pqc_profile=nist-ir-8547 \
+  -e pqc_cbom_file=/tmp/pqc-reports/host1.cbom.json \
+  -e pqc_as_of=2026-12-03
+```
+
+A directory of `*.cbom.json` files works with `-e pqc_report_dir=/tmp/pqc-reports`. Omit `pqc_as_of` to use the timestamp inside the CBOM. The decision file is written under `/tmp/pqc-reports/profiles/<profile>/`.
 
 ### Remediation
 
@@ -123,25 +149,36 @@ All PQC remediation roles support dry-run mode. SSH and nginx changes are valida
 - name: PQC cryptographic posture discovery
   hosts: all
   become: true
+  gather_facts: true
   roles:
     - pqc.ansible.crypto_posture_snapshot
+  tasks:
+    - ansible.builtin.debug:
+        msg:
+          backends: "{{ pqc_crypto_policy.backends | default([]) }}"
+          first_kex: "{{ pqc_sshd_first_kex | default({}) }}"
+          nss: "{{ pqc_nss_certificates | default([]) | length }}"
+          java: "{{ pqc_java_certificates | default([]) | length }}"
 ```
 
 ```bash
 ansible-playbook my_playbook.yml -i inventory.yml
 ```
 
-### 2. Discovery with reports and CBOM
+This play only reads the host. `pqc_crypto_report` on each host holds the full scan. Back-end posture is `pqc_crypto_policy.backends`. The first SSH key exchange is `pqc_sshd_first_kex`. Trust-store certificates are `pqc_nss_certificates` and `pqc_java_certificates`.
+
+### 2. Write a CBOM from the discovery fact
+
+Run this after `crypto_posture_snapshot` in the same play. Name the file `*.cbom.json` so `qualify_profile` can read a directory of them.
 
 ```yaml
-- name: PQC discovery with reports
+- name: Write the CBOM on the controller
   hosts: all
-  become: true
-  roles:
-    - role: pqc.ansible.crypto_posture_snapshot
-      vars:
-        pqc_write_html_report: true
-        pqc_write_cbom: true
+  tasks:
+    - pqc.ansible.generate_cbom:
+        crypto_report: "{{ pqc_crypto_report }}"
+        output_file: "/tmp/pqc-reports/{{ inventory_hostname }}.cbom.json"
+      delegate_to: localhost
 ```
 
 ### 3. Normalize to CFF
@@ -216,6 +253,7 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | `normalize_pqc` | Transforms crypto posture data to CFF v1.0.0 JSON |
 | `generate_cbom` | Produces CycloneDX v1.6 CBOM from discovery data |
 | `ingest_cbom` | Evaluates a CycloneDX 1.6/1.7 CBOM with an OPA Rego policy (built-in fallback) and maps failed conditions to remediation roles |
+| `qualify_profile` | Compares one CBOM with a framework profile and returns `allow`, `deprecated`, `deny`, or `not_applicable` |
 
 ### Roles
 
@@ -236,7 +274,8 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 
 | Playbook | Description |
 |----------|-------------|
-| `remediate` | Crypto-policy, nginx TLS groups, and SSH KEX |
+| `remediate` | Discovery, then crypto-policy, nginx TLS groups, and SSH KEX. Later plays change the host |
+| `qualify_profile` | Score a CBOM or a directory of `*.cbom.json` files against one framework profile |
 | `remediate_from_cbom` | Evaluate a CBOM, apply the automatable plan, report manual interventions |
 | `issue_certificate` | Classical Vault certificate to explicit paths |
 | `vault_deploy` | Deploy Vault server |
