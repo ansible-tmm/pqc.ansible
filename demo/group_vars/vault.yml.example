@@ -1,5 +1,0 @@
----
-# Used when playbooks/vault_deploy.yml runs against the vault group.
-# init-keys.json stays on that host. Opt in so a later sealed restart can unseal.
-vault_unseal_from_init_file: true
-vault_skip_tls_verify: true

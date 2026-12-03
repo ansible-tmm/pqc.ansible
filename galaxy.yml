@@ -46,6 +46,7 @@ build_ignore:
   - tests/output
   - ee
   - demo
+  - docs
   - playbooks/pqc_pipeline.yml
   - meta/compliance-profile.yml
   - extensions

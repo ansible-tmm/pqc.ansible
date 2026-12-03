@@ -207,8 +207,6 @@ ansible-playbook pqc.ansible.issue_certificate \
 
 This writes the certificate and key to the `vault_cert_dest_*` paths. It does not mark certificate findings as pass.
 
-See `docs/examples/` for complete sample playbooks.
-
 ## Included Content
 
 ### Modules

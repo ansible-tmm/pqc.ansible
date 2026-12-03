@@ -1,5 +1,0 @@
----
-# Classical Vault certificate. Not part of the PQC score.
-
-- name: Issue a classical certificate
-  ansible.builtin.import_playbook: ../../playbooks/issue_certificate.yml

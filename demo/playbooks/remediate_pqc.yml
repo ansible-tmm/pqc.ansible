@@ -1,7 +1,0 @@
----
-# Crypto-policy, nginx TLS groups, and SSH KEX.
-# Dry-run variables default to false inside the collection playbook.
-# The AAP job template sets them true unless the survey selects false.
-
-- name: PQC remediation
-  ansible.builtin.import_playbook: ../../playbooks/remediate.yml

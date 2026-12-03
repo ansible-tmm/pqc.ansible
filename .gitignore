@@ -17,5 +17,8 @@ build/
 playbooks/pqc_pipeline.yml
 meta/compliance-profile.yml
 extensions/patterns/
-demo/DEMO_SCRIPT.md
 README-PQC-Discovery.md
+
+# Local sample material, not part of the published collection
+demo/
+docs/
