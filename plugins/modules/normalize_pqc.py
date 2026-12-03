@@ -95,6 +95,7 @@ import os
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     algorithm_is_pqc,
+    algorithm_posture,
     apache_protocols_tls13_only,
     crypto_policy_ready,
     directive_tokens,
@@ -106,6 +107,7 @@ from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     nginx_protocols_tls13_only,
     openssl_version_at_least,
     platform_class,
+    strongest_posture,
     rpm_major_at_least,
     rpm_package_installed,
 )
@@ -219,14 +221,17 @@ def _text_is_pqc(value):
     return algorithm_is_pqc(text)
 
 
-def evaluate_certificates(report):
-    """Evaluate system certificates for PQC readiness."""
+def _certificate_posture(cert):
+    """Return hybrid, pqc_only, classical, or unknown for one certificate."""
+    return strongest_posture([
+        algorithm_posture(cert.get('public_key_algorithm', '')),
+        algorithm_posture(cert.get('signature_algorithm', '')),
+    ])
+
+
+def _certificate_findings(certs, rule_prefix, check_text):
+    """Build one finding per certificate. Hybrid and pure PQC both pass."""
     findings = []
-    certs = report.get('system_certificates', [])
-
-    if not certs:
-        return findings
-
     for cert in certs:
         cert_path = cert.get('path', 'unknown')
         pub_algo = cert.get('public_key_algorithm', 'unknown')
@@ -234,31 +239,33 @@ def evaluate_certificates(report):
         sig_algo = cert.get('signature_algorithm', 'unknown')
         subject = cert.get('subject', 'unknown')
         expires = cert.get('expires', 'unknown')
-
-        is_safe = _text_is_pqc(pub_algo) or _text_is_pqc(sig_algo)
+        posture = _certificate_posture(cert)
+        is_safe = posture in ('hybrid', 'pqc_only')
         rule_hash = short_hash(cert_path)
+        rule_id = '%s_%s' % (rule_prefix, rule_hash)
 
         severity = 'medium'
         if not is_safe and pub_size < 2048:
             severity = 'high'
 
         findings.append({
-            'rule_id': f'pqc_cert_{rule_hash}',
-            'title': f'Certificate PQC Readiness: {os.path.basename(cert_path)}',
+            'rule_id': rule_id,
+            'title': 'Certificate PQC Readiness: %s' % os.path.basename(cert_path),
             'status': 'pass' if is_safe else 'fail',
             'severity': severity,
             'category': 'Certificates',
             'description': (
-                f'Certificate at {cert_path} must use a post-quantum signature algorithm '
-                f'(ML-DSA, SLH-DSA) to resist quantum attacks.'
+                'Certificate at %s must use a post-quantum or hybrid public key '
+                'and signature. Classical is a failure. Pure post-quantum and '
+                'hybrid are recorded separately.' % cert_path
             ),
-            'check_text': f'Inspect certificate: openssl x509 -in {cert_path} -noout -text',
+            'check_text': check_text,
             'fix_text': 'Re-issue certificate with a PQC or hybrid signature algorithm.',
             'evidence': {
-                'actual_value': f'{pub_algo} {pub_size}-bit, {sig_algo}',
-                'expected_value': 'ML-DSA or hybrid PQC signature algorithm',
-                'message': f'Subject: {subject}, Expires: {expires}, Public key: {pub_algo}, Signature: {sig_algo}',
-                'scanner_rule_id': f'pqc_cert_{rule_hash}',
+                'actual_value': '%s %s-bit, %s, posture %s' % (pub_algo, pub_size, sig_algo, posture),
+                'expected_value': 'hybrid or pqc_only',
+                'message': 'Subject: %s, Expires: %s, posture: %s' % (subject, expires, posture),
+                'scanner_rule_id': rule_id,
             },
             'remediation': {
                 'role': 'reissue_certificate_pqc',
@@ -266,7 +273,27 @@ def evaluate_certificates(report):
                 'disruption': 'high',
             },
         })
+    return findings
 
+
+def evaluate_certificates(report):
+    """Evaluate PEM, NSS, and Java certificates for PQC readiness."""
+    findings = []
+    findings.extend(_certificate_findings(
+        report.get('system_certificates') or [],
+        'pqc_cert',
+        'Inspect certificate: openssl x509 -in <path> -noout -text',
+    ))
+    findings.extend(_certificate_findings(
+        report.get('nss_certificates') or [],
+        'pqc_nss_cert',
+        'Run: certutil -L -d sql:/etc/pki/nssdb',
+    ))
+    findings.extend(_certificate_findings(
+        report.get('java_certificates') or [],
+        'pqc_java_cert',
+        'Run: keytool -list -keystore /etc/pki/java/cacerts -v',
+    ))
     return findings
 
 
@@ -377,8 +404,9 @@ def evaluate_tls_services(report):
         protocol = svc.get('protocol', 'unknown')
         cipher = svc.get('cipher', 'unknown')
         kex = svc.get('key_exchange', 'unknown')
+        posture = algorithm_posture(kex)
 
-        is_safe = _text_is_pqc(kex)
+        is_safe = posture in ('hybrid', 'pqc_only')
 
         findings.append({
             'rule_id': f'pqc_tls_service_port_{port}',
@@ -398,7 +426,7 @@ def evaluate_tls_services(report):
             'evidence': {
                 'actual_value': f'{kex}',
                 'expected_value': 'ML-KEM hybrid or PQC key exchange',
-                'message': f'Protocol: {protocol}, Cipher: {cipher}, KEX: {kex}',
+                'message': f'Protocol: {protocol}, Cipher: {cipher}, KEX: {kex}, posture: {posture}',
                 'scanner_rule_id': f'pqc_tls_service_port_{port}',
             },
             'remediation': {
@@ -696,6 +724,91 @@ def evaluate_sshd_kex_priority(report):
         True,
         'low',
     )]
+
+
+def evaluate_sshd_first_kex(report):
+    """Record whether the first sshd key exchange is hybrid, pure PQC, or classical."""
+    recorded = report.get('sshd_first_kex') or {}
+    name = str(recorded.get('name') or '').strip()
+    posture = str(recorded.get('posture') or '').strip()
+    if not name:
+        line = first_matching_line(report.get('sshd_crypto_lines') or [], 'KexAlgorithms')
+        tokens = directive_tokens(line) if line else []
+        name = tokens[0] if tokens else ''
+        posture = algorithm_posture(name) if name else 'unknown'
+    elif posture not in ('hybrid', 'pqc_only', 'classical', 'unknown'):
+        posture = algorithm_posture(name)
+    if not name:
+        status = 'not_checked'
+        message = 'sshd -T did not report kexalgorithms.'
+        actual = '(KexAlgorithms not reported)'
+    elif posture in ('hybrid', 'pqc_only'):
+        status = 'pass'
+        message = 'The first key exchange is %s.' % posture
+        actual = name
+    elif posture == 'classical':
+        status = 'fail'
+        message = 'The first key exchange is classical.'
+        actual = name
+    else:
+        status = 'not_checked'
+        message = 'The first key exchange was not recognized.'
+        actual = name
+    return [make_finding(
+        'pqc_sshd_first_kex_posture',
+        'First SSH Key Exchange Posture',
+        status,
+        'medium',
+        'SSH Configuration',
+        'The first effective sshd key exchange is classified as hybrid, pure post-quantum, or classical.',
+        'Run: sshd -T | grep kexalgorithms',
+        'Put a hybrid or post-quantum algorithm first. remediate_sshd prepends mlkem768x25519-sha256.',
+        actual,
+        'hybrid or pqc_only',
+        message,
+        'remediate_sshd',
+        True,
+        'low',
+    )]
+
+
+def evaluate_crypto_policy_backends(report):
+    """Score OpenSSL, OpenSSH, GnuTLS, NSS, and Java crypto-policy back-ends."""
+    backends = (report.get('crypto_policy') or {}).get('backends') or []
+    findings = []
+    for backend in backends:
+        name = str(backend.get('name') or 'unknown')
+        posture = str(backend.get('posture') or 'unknown')
+        path = str(backend.get('path') or '')
+        if posture in ('hybrid', 'pqc_only'):
+            status = 'pass'
+            message = 'The back-end offers a %s group.' % posture
+        elif posture == 'classical':
+            status = 'fail'
+            message = 'The back-end lists classical algorithms only.'
+        elif posture == 'absent':
+            status = 'not_checked'
+            message = 'The back-end file is not present.'
+        else:
+            status = 'not_checked'
+            message = 'The back-end file has no recognized public-key algorithm.'
+        findings.append(make_finding(
+            'pqc_crypto_policy_backend_%s' % name.replace('-', '_'),
+            'Crypto-policy back-end %s offers a post-quantum group' % name,
+            status,
+            'medium',
+            'System Configuration',
+            'Each crypto-policy back-end is scored on its own. A policy name can pass while NSS or Java stays classical.',
+            'Read %s' % (path or '/etc/crypto-policies/back-ends/%s.config' % name),
+            'Set a crypto-policy that adds a hybrid or ML-KEM group for this stack.',
+            posture,
+            'hybrid or pqc_only',
+            message,
+            'remediate_crypto_policy',
+            True,
+            'low',
+        ))
+    return findings
 
 
 def evaluate_sshd_hostkey_algorithms(report):
@@ -1171,8 +1284,10 @@ def _collect_findings(report):
     findings.extend(evaluate_tls13_handshake(report))
     findings.extend(evaluate_sshd_config(report))
     findings.extend(evaluate_sshd_kex_priority(report))
+    findings.extend(evaluate_sshd_first_kex(report))
     findings.extend(evaluate_sshd_hostkey_algorithms(report))
     findings.extend(evaluate_crypto_policy(report))
+    findings.extend(evaluate_crypto_policy_backends(report))
     findings.extend(evaluate_rpm_supply_chain(report))
     return findings
 

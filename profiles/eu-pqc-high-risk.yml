@@ -1,0 +1,66 @@
+---
+id: eu-pqc-high-risk
+authority: >-
+  EU NIS Cooperation Group roadmap (June 2025) for high-risk use cases,
+  including finance and critical infrastructure. National planning is due
+  by the end of 2026. High-risk systems migrate by the end of 2030, with
+  quantum-safe software and firmware updates enabled by default. Migration
+  of every risk level is due by the end of 2035. The roadmap calls for
+  hybrid deployments. Scope this profile with the inventory groups finance
+  or critical-infrastructure. Firmware-update evidence is a component
+  property pqc:evidence=firmware-update; without it the control is not checked.
+scope:
+  groups:
+    - finance
+    - critical-infrastructure
+milestones:
+  - id: now
+    date: "2026-12-01"
+  - id: high_risk
+    date: "2031-01-01"
+  - id: complete
+    date: "2036-01-01"
+controls:
+  - id: hybrid-key-agreement
+    source: "EU PQC roadmap high-risk migration by 2030-12-31"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - kem
+        - key-agree
+    satisfied_when:
+      hybrid: true
+    if_unsatisfied:
+      now: acceptable
+      high_risk: disallowed
+  - id: hybrid-signatures
+    source: "EU PQC roadmap completion by 2035-12-31"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - signature
+    satisfied_when:
+      hybrid: true
+    if_unsatisfied:
+      now: acceptable
+      complete: disallowed
+  - id: firmware-updates
+    source: "EU PQC roadmap quantum-safe firmware updates by 2030"
+    required: true
+    quantifier: any
+    match:
+      evidence: cbom
+      property:
+        name: pqc:evidence
+        value: firmware-update
+    satisfied_when:
+      present: true
+    if_unsatisfied:
+      now: acceptable
+      high_risk: disallowed

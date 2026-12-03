@@ -67,3 +67,15 @@
       {{ (_pqc_sshd_effective_lines | default([]))
          + (_pqc_sshd_file_crypto_lines | default([])) }}
   when: pqc_collect_sshd | bool
+
+- name: Classify the first effective sshd key exchange
+  ansible.builtin.set_fact:
+    pqc_sshd_first_kex:
+      name: "{{ _first }}"
+      posture: "{{ _first | pqc.ansible.algorithm_posture }}"
+  vars:
+    _lines: "{{ pqc_sshd_crypto_lines | default([]) }}"
+    _kex_lines: "{{ _lines | select('match', '^KexAlgorithms ') | list }}"
+    _kex_line: "{{ _kex_lines[0] if (_kex_lines | length) > 0 else '' }}"
+    _first: "{{ ((_kex_line.split(' ', 1) | last).split(',') | first) | trim }}"
+  when: pqc_collect_sshd | bool

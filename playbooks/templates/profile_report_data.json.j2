@@ -1,0 +1,45 @@
+{%- set ns = namespace(hosts=[], verdicts=[], allow=0, deprecated=0, deny=0, not_applicable=0) -%}
+{%- for hostname in pqc_scanned_hosts -%}
+{%- set host_ns = namespace(decisions=[]) -%}
+{%- for result in pqc_qualifications.results -%}
+{%- if result.decision is defined and result.item.host == hostname -%}
+{%- set _ = host_ns.decisions.append(result.decision) -%}
+{%- set _ = ns.verdicts.append({
+  'host': hostname,
+  'profile': result.decision.profile,
+  'as_of': result.decision.as_of,
+  'verdict': result.decision.verdict,
+  'allow_now': result.decision.allow_now,
+  'current_milestone': result.decision.current_milestone
+}) -%}
+{%- if result.decision.verdict == 'allow' -%}
+{%- set ns.allow = ns.allow + 1 -%}
+{%- elif result.decision.verdict == 'deprecated' -%}
+{%- set ns.deprecated = ns.deprecated + 1 -%}
+{%- elif result.decision.verdict == 'deny' -%}
+{%- set ns.deny = ns.deny + 1 -%}
+{%- elif result.decision.verdict == 'not_applicable' -%}
+{%- set ns.not_applicable = ns.not_applicable + 1 -%}
+{%- endif -%}
+{%- endif -%}
+{%- endfor -%}
+{%- set _ = ns.hosts.append({
+  'host': hostvars[hostname].pqc_profile_host,
+  'decisions': host_ns.decisions
+}) -%}
+{%- endfor -%}
+{{ {
+  'generated_at': ansible_facts['date_time']['iso8601'],
+  'as_of': pqc_as_of,
+  'report_dir': pqc_report_dir,
+  'profiles': pqc_profiles,
+  'counts': {
+    'hosts': pqc_scanned_hosts | length,
+    'allow': ns.allow,
+    'deprecated': ns.deprecated,
+    'deny': ns.deny,
+    'not_applicable': ns.not_applicable
+  },
+  'verdicts': ns.verdicts,
+  'hosts': ns.hosts
+} | to_json }}

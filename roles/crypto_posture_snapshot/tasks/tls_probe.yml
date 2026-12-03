@@ -63,13 +63,7 @@
     _kex: "{{ _negotiated if _negotiated | length > 0 else (_temp_key if _temp_key | length > 0 else 'unknown') }}"
     _peer_sig: "{{ _out | regex_search('Peer signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
     _server_sig: "{{ _out | regex_search('Server signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
-    _kex_risk: >-
-      {% set _pqc = '(?:ml-?kem|mlkem|kyber|sntrup|dilithium|'
-          ~ 'ml-?dsa|mldsa|sphincs|slh-?dsa|falcon|'
-          ~ 'frodokem|mceliece|bike|hqc)' %}
-      {% if (_kex | lower) in ['unknown', 'none', ''] %}unknown
-      {% elif (_kex | lower) is search(_pqc) %}quantum_safe
-      {% else %}quantum_vulnerable{% endif %}
+    _kex_risk: "{{ _kex | pqc.ansible.algorithm_posture }}"
     _entry:
       port: "{{ item.item | int }}"
       protocol: "{{ _protocol }}"
@@ -123,3 +117,4 @@
       protocol: "{{ _protocol }}"
       cipher: "{{ _cipher }}"
       key_exchange: "{{ _kex }}"
+      key_exchange_risk: "{{ _kex | pqc.ansible.algorithm_posture }}"

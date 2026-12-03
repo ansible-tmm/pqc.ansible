@@ -5,6 +5,7 @@ exclude_paths:
   - tests/
   - .github/
   - demo/
+  - profiles/
   - .venv-vc/
   - .vc-tmp/
 

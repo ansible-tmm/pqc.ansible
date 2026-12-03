@@ -1,0 +1,36 @@
+---
+id: nist-ir-8547
+authority: >-
+  NIST IR 8547 (final, October 2026). Quantum-vulnerable public-key
+  algorithms are deprecated after 2030 and disallowed after 2035.
+  The report is informative. A public-key algorithm passes when its
+  name is a post-quantum algorithm.
+scope:
+  groups:
+    - all
+milestones:
+  - id: now
+    date: "2026-12-01"
+  - id: deprecate
+    date: "2031-01-01"
+  - id: disallow
+    date: "2036-01-01"
+controls:
+  - id: public-key-algorithms
+    source: "NIST IR 8547 section 4"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - kem
+        - key-agree
+        - signature
+        - pke
+    satisfied_when:
+      pqc_algorithm: true
+    if_unsatisfied:
+      now: acceptable
+      deprecate: deprecated
+      disallow: disallowed

@@ -1,0 +1,60 @@
+---
+- name: Initialize NSS certificate results
+  ansible.builtin.set_fact:
+    pqc_nss_certificates: []
+  when: pqc_collect_nss_certs | bool
+
+- name: List NSS trust-store nicknames
+  ansible.builtin.command:
+    argv:
+      - certutil
+      - -L
+      - -d
+      - "{{ pqc_nss_db }}"
+  register: _pqc_nss_list
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_nss_certs | bool
+
+- name: Select NSS nickname lines
+  ansible.builtin.set_fact:
+    _pqc_nss_nicks: >-
+      {{ _pqc_nss_list.stdout_lines | default([])
+         | reject('match', '^\\s*$')
+         | reject('search', 'Certificate Nickname')
+         | reject('search', 'SSL,S/MIME,JAR/XPI')
+         | map('regex_replace', '\\s{2,}[A-Za-z*,]*$', '')
+         | map('trim')
+         | reject('equalto', '')
+         | list }}
+  when:
+    - pqc_collect_nss_certs | bool
+    - _pqc_nss_list.rc | default(1) == 0
+
+- name: Export each NSS certificate as text
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      certutil -L -d {{ pqc_nss_db | quote }} -n {{ item | quote }} -a
+      | openssl x509 -noout -subject -issuer -dates -text
+    executable: /bin/bash
+  loop: "{{ _pqc_nss_nicks | default([]) }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_nss_text
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_nss_certs | bool
+
+- name: Record NSS certificates
+  ansible.builtin.set_fact:
+    pqc_nss_certificates: "{{ pqc_nss_certificates + [_row] }}"
+  loop: "{{ _pqc_nss_text.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('nss') }}"
+  vars:
+    _row: "{{ item.stdout | default('') | pqc.ansible.openssl_certificate_record('nss:' ~ (item.item | default('unknown')), 'nss') }}"
+  when:
+    - pqc_collect_nss_certs | bool
+    - item.rc | default(1) == 0
+    - _row.path is defined

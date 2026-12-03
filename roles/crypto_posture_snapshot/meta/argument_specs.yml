@@ -38,6 +38,26 @@ argument_specs:
         type: bool
         default: true
         description: Scan system certificate paths for public key algorithms.
+      pqc_collect_nss_certs:
+        type: bool
+        default: true
+        description: Read nicknames from the NSS trust store and record each certificate's algorithm and expiry.
+      pqc_nss_db:
+        type: str
+        default: sql:/etc/pki/nssdb
+        description: certutil database path for the NSS trust store.
+      pqc_collect_java_certs:
+        type: bool
+        default: true
+        description: Read the Java cacerts trust store and record each certificate's algorithm and expiry.
+      pqc_java_cacerts:
+        type: str
+        default: /etc/pki/java/cacerts
+        description: Path to the Java trust store.
+      pqc_java_storepass:
+        type: str
+        default: changeit
+        description: Password for the Java trust store. The task output is not logged.
       pqc_collect_tls_services:
         type: bool
         default: true
@@ -45,7 +65,7 @@ argument_specs:
       pqc_collect_crypto_policy:
         type: bool
         default: true
-        description: Check RHEL crypto-policy profile and FIPS mode.
+        description: Check the crypto-policy name, FIPS mode, and the OpenSSL, OpenSSH, GnuTLS, NSS, and Java back-ends.
       pqc_write_local_report:
         type: bool
         default: false

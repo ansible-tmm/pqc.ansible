@@ -1,0 +1,28 @@
+---
+- name: Initialize Java certificate results
+  ansible.builtin.set_fact:
+    pqc_java_certificates: []
+  when: pqc_collect_java_certs | bool
+
+- name: List certificates in the Java trust store
+  ansible.builtin.command:
+    argv:
+      - keytool
+      - -list
+      - -keystore
+      - "{{ pqc_java_cacerts }}"
+      - -storepass
+      - "{{ pqc_java_storepass }}"
+      - -v
+  register: _pqc_java_list
+  no_log: true
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_java_certs | bool
+
+- name: Record Java trust-store certificates
+  ansible.builtin.set_fact:
+    pqc_java_certificates: "{{ _pqc_java_list.stdout | default('') | pqc.ansible.keytool_certificate_records(pqc_java_cacerts) }}"
+  when:
+    - pqc_collect_java_certs | bool
+    - _pqc_java_list.rc | default(1) == 0

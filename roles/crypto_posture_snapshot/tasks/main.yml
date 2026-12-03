@@ -23,6 +23,12 @@
 - name: Scan system certificates on disk
   ansible.builtin.import_tasks: certificates.yml
 
+- name: Scan the NSS trust store
+  ansible.builtin.import_tasks: nss_certs.yml
+
+- name: Scan the Java trust store
+  ansible.builtin.import_tasks: java_certs.yml
+
 - name: Probe listening TLS services
   ansible.builtin.import_tasks: tls_probe.yml
 

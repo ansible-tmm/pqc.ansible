@@ -50,6 +50,19 @@ _PQC_ALGORITHM = re.compile(
     '|'.join(_marker_pattern(body, bounded) for body, bounded in _PQC_MARKERS),
     re.IGNORECASE,
 )
+# Classical public-key names. A token that also matches a PQC marker is hybrid.
+_CLASSICAL_NAME = re.compile(
+    r'(?i)(?:x25519|x448|curve25519|curve448|secp|ecdsa|ecdh|ecpublic|'
+    r'rsa|diffie|ed25519|ed448|p-256|p256|p-384|p384|prime256|'
+    r'(?:^|[^a-z])(?:dh|(?<!ml-)dsa|ec)(?:[^a-z]|$))'
+)
+_ALGO_TOKEN = re.compile(r'[A-Za-z0-9]+(?:[-+][A-Za-z0-9]+)*')
+_POSTURE_RANK = {
+    'hybrid': 3,
+    'pqc_only': 2,
+    'classical': 1,
+    'unknown': 0,
+}
 
 
 def parse_openssl_version(version_string):
@@ -78,6 +91,67 @@ def algorithm_is_pqc(algorithm_string):
     if not algorithm_string:
         return False
     return _PQC_ALGORITHM.search(algorithm_string) is not None
+
+
+def algorithm_posture(algorithm_string):
+    """Return hybrid, pqc_only, classical, or unknown for one algorithm name.
+
+    A name that contains both a post-quantum marker and a classical public-key
+    marker is hybrid, for example X25519MLKEM768 or mlkem768x25519-sha256.
+    A pure ML-KEM or ML-DSA name is pqc_only. Names longer than a single
+    algorithm label are unknown so a PEM blob is not classified by accident.
+    """
+    if algorithm_string is None:
+        return 'unknown'
+    text = str(algorithm_string).strip()
+    if not text or text.lower() in ('unknown', 'none'):
+        return 'unknown'
+    if len(text) > 200:
+        return 'unknown'
+    pqc = _PQC_ALGORITHM.search(text) is not None
+    classical = _CLASSICAL_NAME.search(text) is not None
+    if pqc and classical:
+        return 'hybrid'
+    if pqc:
+        return 'pqc_only'
+    if classical:
+        return 'classical'
+    return 'unknown'
+
+
+def strongest_posture(postures):
+    """Return the strongest posture in a list.
+
+    hybrid outranks pqc_only, which outranks classical. An empty list is
+    unknown. This is how a policy file that offers a hybrid group and also
+    lists classical groups is recorded: the hybrid offer is the result.
+    """
+    if not postures:
+        return 'unknown'
+    chosen = 'unknown'
+    for posture in postures:
+        if _POSTURE_RANK.get(posture, 0) > _POSTURE_RANK.get(chosen, 0):
+            chosen = posture
+    return chosen
+
+
+def text_posture(algorithm_text):
+    """Classify a config or algorithm list.
+
+    Each token is classified on its own. A hybrid token such as
+    X25519MLKEM768 makes the whole text hybrid. A pure ML-KEM token with no
+    hybrid token is pqc_only. Classical tokens alone are classical.
+    """
+    if algorithm_text is None:
+        return 'unknown'
+    postures = []
+    for token in _ALGO_TOKEN.findall(str(algorithm_text)):
+        if len(token) > 80:
+            continue
+        posture = algorithm_posture(token)
+        if posture != 'unknown':
+            postures.append(posture)
+    return strongest_posture(postures)
 
 
 def policy_components(profile):

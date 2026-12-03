@@ -1,0 +1,28 @@
+---
+- name: Record the shipped profile ids
+  ansible.builtin.set_fact:
+    pqc_default_profiles:
+      - nist-ir-8547
+      - nist-ir-8547-high-impact
+      - cnsa-2.0
+      - bsi-tr-02102-1
+      - eu-pqc-high-risk
+      - pci-dss-12.3.3
+
+- name: Use the shipped profiles unless a list was passed in
+  ansible.builtin.set_fact:
+    pqc_profiles: "{{ pqc_profiles | default(pqc_default_profiles, true) }}"
+    pqc_report_dir: "{{ pqc_report_dir | default('/tmp/pqc-reports', true) }}"
+    pqc_as_of: "{{ pqc_as_of | default('', true) }}"
+
+- name: Split a comma-separated profile list
+  ansible.builtin.set_fact:
+    pqc_profiles: "{{ pqc_profiles.split(',') | map('trim') | reject('equalto', '') | list }}"
+  when: pqc_profiles is string
+
+- name: Require at least one profile id
+  ansible.builtin.assert:
+    that:
+      - pqc_profiles | length > 0
+    fail_msg: >-
+      Pass pqc_profiles as a JSON list or a comma-separated list of profile ids.

@@ -7,8 +7,26 @@ pqc_collect_nginx_certs: true
 pqc_collect_sshd: true
 pqc_collect_ssh_host_keys: true
 pqc_collect_system_certs: true
+pqc_collect_nss_certs: true
+pqc_collect_java_certs: true
 pqc_collect_tls_services: true
 pqc_collect_crypto_policy: true
+
+pqc_nss_db: sql:/etc/pki/nssdb
+pqc_java_cacerts: /etc/pki/java/cacerts
+pqc_java_storepass: changeit
+
+pqc_crypto_policy_backends:
+  - name: openssl
+    path: /etc/crypto-policies/back-ends/openssl.config
+  - name: openssh
+    path: /etc/crypto-policies/back-ends/openssh.config
+  - name: gnutls
+    path: /etc/crypto-policies/back-ends/gnutls.config
+  - name: nss
+    path: /etc/crypto-policies/back-ends/nss.config
+  - name: java
+    path: /etc/crypto-policies/back-ends/java.config
 
 pqc_write_local_report: false
 pqc_write_html_report: false

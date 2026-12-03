@@ -1,0 +1,51 @@
+---
+id: bsi-tr-02102-1
+authority: >-
+  BSI TR-02102-1 version 2026-01. Quantum-safe key agreement is used
+  as a hybrid with a classical mechanism. Classical key agreement alone
+  is deprecated after 2030, when protection requirements are very high,
+  and disallowed after 2031. Classical signatures are disallowed after 2035.
+  A pure post-quantum suite does not pass the hybrid test.
+scope:
+  groups:
+    - all
+milestones:
+  - id: now
+    date: "2026-12-01"
+  - id: high_protection
+    date: "2031-01-01"
+  - id: classical_key_agreement
+    date: "2032-01-01"
+  - id: signatures
+    date: "2036-01-01"
+controls:
+  - id: hybrid-key-agreement
+    source: "BSI TR-02102-1 sections 2.1 and 2.2"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - kem
+        - key-agree
+    satisfied_when:
+      hybrid: true
+    if_unsatisfied:
+      now: acceptable
+      high_protection: deprecated
+      classical_key_agreement: disallowed
+  - id: hybrid-signatures
+    source: "BSI TR-02102-1 section 2.1"
+    required: true
+    quantifier: every
+    match:
+      evidence: cbom
+      asset_type: algorithm
+      primitive:
+        - signature
+    satisfied_when:
+      hybrid: true
+    if_unsatisfied:
+      now: acceptable
+      signatures: disallowed
