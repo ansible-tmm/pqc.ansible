@@ -88,6 +88,39 @@ def parse_day(value):
         raise ProfileError('invalid date %s' % text) from exc
 
 
+def _profile_stem(label):
+    """Return the profile id implied by a profile id or a YAML path.
+
+    Only a trailing .yml or .yaml is a suffix. splitext would treat the
+    .0 in cnsa-2.0 as an extension.
+    """
+    name = os.path.basename(str(label))
+    for suffix in ('.yml', '.yaml'):
+        if name.endswith(suffix):
+            return name[:-len(suffix)]
+    return name
+
+
+def load_profile_document(data, label):
+    """Validate a parsed profile and match its id to label."""
+    profile = validate_profile(data, label)
+    stem = _profile_stem(label)
+    if profile['id'] != stem:
+        raise ProfileError(
+            'profile id %s does not match filename %s' % (profile['id'], stem)
+        )
+    return profile
+
+
+def load_profile_text(text, label):
+    """Load a profile from YAML text already read on the controller."""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ProfileError('could not parse %s: %s' % (label, exc)) from exc
+    return load_profile_document(data, label)
+
+
 def load_profile(path):
     """Load and validate one profile document."""
     if not os.path.isfile(path):
@@ -97,13 +130,7 @@ def load_profile(path):
             data = yaml.safe_load(handle)
     except yaml.YAMLError as exc:
         raise ProfileError('could not parse %s: %s' % (path, exc)) from exc
-    profile = validate_profile(data, path)
-    stem = os.path.splitext(os.path.basename(path))[0]
-    if profile['id'] != stem:
-        raise ProfileError(
-            'profile id %s does not match filename %s' % (profile['id'], stem)
-        )
-    return profile
+    return load_profile_document(data, path)
 
 
 def validate_profile(data, path):

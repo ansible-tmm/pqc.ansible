@@ -62,6 +62,13 @@ options:
     description: Path to write the decision JSON.
     type: str
     required: false
+  profile_yaml:
+    description:
+      - YAML text of the profile.
+      - The action plugin reads this from the collection on the controller.
+        The module payload does not include the profiles directory.
+    type: str
+    required: false
 author:
   - Nuno Martins (@nunom11)
 '''
@@ -109,6 +116,7 @@ from ansible_collections.pqc.ansible.plugins.module_utils.pqc_profiles import (
     ProfileError,
     collection_root,
     load_profile,
+    load_profile_text,
     qualify,
     resolve_as_of,
     resolve_profile_path,
@@ -138,13 +146,17 @@ def main():
             as_of=dict(type='str', required=False),
             groups=dict(type='list', elements='str', required=False, default=[]),
             output_file=dict(type='str', required=False),
+            profile_yaml=dict(type='str', required=False),
         ),
         supports_check_mode=True,
     )
     params = module.params
     try:
-        path = resolve_profile_path(params['profile'], collection_root())
-        profile = load_profile(path)
+        if params['profile_yaml']:
+            profile = load_profile_text(params['profile_yaml'], params['profile'])
+        else:
+            path = resolve_profile_path(params['profile'], collection_root())
+            profile = load_profile(path)
         cbom = params['cbom'] if params['cbom'] is not None else _read_json(params['cbom_file'], 'cbom')
         cff = params['cff'] if params['cff'] is not None else _read_json(params['cff_file'], 'cff')
         if not cbom and not cff:

@@ -29,6 +29,13 @@ images:
     name: registry.redhat.io/ansible-automation-platform-26/ee-minimal-rhel9:latest
 
 dependencies:
+  # python_path is the interpreter for every build stage. prepend_final sets
+  # PYCMD too late: assemble has already followed /usr/bin/python3, which the
+  # python3 RPM points at 3.9. The base image already ships ansible-core and
+  # ansible-runner for 3.12, so those are not pip-installed here.
+  python_interpreter:
+    package_system: python3.12
+    python_path: /usr/bin/python3.12
   galaxy: requirements.yml
   python:
     - hvac>=2.1.0
