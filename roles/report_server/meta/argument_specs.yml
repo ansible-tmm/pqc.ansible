@@ -1,0 +1,24 @@
+argument_specs:
+  main:
+    short_description: Serve the fleet report from a host that outlives the job
+    description:
+      - Installs nginx and serves the report directory written on the controller.
+      - Does not scan the host and does not change cryptographic settings.
+    options:
+      pqc_report_server_port:
+        type: int
+        required: false
+        default: 8080
+        description: TCP port nginx listens on.
+      pqc_report_server_dir:
+        type: str
+        required: false
+        default: /var/www/pqc-reports
+        description: Directory on the report host that nginx serves.
+      pqc_report_server_src:
+        type: str
+        required: false
+        default: /tmp/pqc-reports
+        description: >
+          Report directory on the controller. The files are copied onto the
+          report host.

@@ -1,0 +1,3 @@
+pqc_report_server_port: 8080
+pqc_report_server_dir: /var/www/pqc-reports
+pqc_report_server_src: /tmp/pqc-reports

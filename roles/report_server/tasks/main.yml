@@ -1,0 +1,84 @@
+- name: Install nginx
+  ansible.builtin.dnf:
+    name: nginx
+    state: present
+
+- name: Create the report directory
+  ansible.builtin.file:
+    path: "{{ pqc_report_server_dir }}"
+    state: directory
+    owner: nginx
+    group: nginx
+    mode: "0755"
+
+- name: Publish the report files from the controller
+  ansible.builtin.copy:
+    src: "{{ pqc_report_server_src }}/"
+    dest: "{{ pqc_report_server_dir }}/"
+    owner: nginx
+    group: nginx
+    mode: "0644"
+    directory_mode: "0755"
+
+- name: Label the report directory for nginx
+  ansible.builtin.command:
+    argv:
+      - restorecon
+      - -Rv
+      - "{{ pqc_report_server_dir }}"
+  changed_when: false
+  failed_when: false
+
+- name: Configure nginx to serve only the report directory
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Deploy the report site
+  ansible.builtin.template:
+    src: pqc-reports.conf.j2
+    dest: /etc/nginx/conf.d/pqc-reports.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload nginx
+
+- name: Open the report server port
+  ansible.posix.firewalld:
+    port: "{{ pqc_report_server_port }}/tcp"
+    permanent: true
+    immediate: true
+    state: enabled
+  failed_when: false
+
+- name: Enable nginx
+  ansible.builtin.systemd:
+    name: nginx
+    enabled: true
+    state: started
+
+- name: Apply a changed nginx configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait until the report server answers
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ pqc_report_server_port }}/health"
+    return_content: true
+  register: pqc_report_server_health
+  until: pqc_report_server_health.status | default(0) == 200
+  retries: 5
+  delay: 2
+
+- name: Show the report URL
+  ansible.builtin.debug:
+    msg: "http://{{ inventory_hostname }}:{{ pqc_report_server_port }}/profile-report.html"
+
+- name: Publish the report URL for Automation Controller
+  ansible.builtin.set_stats:
+    data:
+      pqc_report_url: "http://{{ inventory_hostname }}:{{ pqc_report_server_port }}/profile-report.html"
+    per_host: false

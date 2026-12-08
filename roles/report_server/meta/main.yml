@@ -1,0 +1,15 @@
+galaxy_info:
+  role_name: report_server
+  author: Nuno Martins (@nunom11)
+  description: >
+    Serve the controller report directory over HTTP, in the same shape as
+    the local nginx report server.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+        - "10"
+dependencies: []

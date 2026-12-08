@@ -105,10 +105,14 @@ Host-probe conditions (os-release, `sshd -T`, `update-crypto-policies`, TLS hand
 
 ### Framework profiles
 
-`playbooks/discover_and_qualify.yml` scans the RHEL hosts, writes one CBOM per host, and judges every CBOM against the profiles. It does not change the host. The fleet report is `profile-report.html` and `profile-report.json` under `pqc_report_dir` (default `/tmp/pqc-reports`). One decision JSON is also written at `profiles/<profile>/<host>.json`.
+`playbooks/discover_and_qualify.yml` scans the RHEL hosts, writes one CBOM per host, and judges every CBOM against the profiles. It does not change the scanned host. The fleet report is `profile-report.html` and `profile-report.json` under `pqc_report_dir` (default `/tmp/pqc-reports`). One decision JSON is also written at `profiles/<profile>/<host>.json`.
+
+On Automation Controller those files live on the execution node and disappear when the job ends. Set `pqc_report_host` to an inventory hostname and the play copies the directory there and serves it with nginx on port 8080, the same shape as the local report server. That host is not scanned. The index is `profile-report.html`.
 
 ```bash
 ansible-playbook playbooks/discover_and_qualify.yml -i inventory.yml
+ansible-playbook playbooks/discover_and_qualify.yml -i inventory.yml \
+  -e pqc_report_host=rhel02-wave.neuromancer.io
 ```
 
 `verdict` is `allow`, `deprecated`, `deny`, or `not_applicable`. Omit `pqc_as_of` to judge each host on the timestamp in its CBOM. Pass `-e pqc_as_of=2036-01-01` to see a later milestone, or `-e pqc_profiles=nist-ir-8547,bsi-tr-02102-1` to judge a subset.
@@ -297,12 +301,13 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | `remediate_sshd` | Prepend PQC KEX algorithms to the effective sshd list |
 | `remediate_from_plan` | Apply the CBOM remediation plan from `ingest_cbom`; automatable entries run, manual entries are reported |
 | `report_scanned_assets` | Write a per-host JSON review of scanned assets. Does not change the host |
+| `report_server` | Copy the controller report directory onto a host and serve it with nginx on port 8080 |
 
 ### Playbooks
 
 | Playbook | Description |
 |----------|-------------|
-| `discover_and_qualify` | Read-only scan, one CBOM per host, and an HTML/JSON report against the framework profiles |
+| `discover_and_qualify` | Read-only scan, one CBOM per host, and an HTML/JSON report against the framework profiles. `pqc_report_host` publishes that report over HTTP |
 | `report_scanned_assets` | Read-only scan and a per-host JSON list of roles to review and assets that stay manual |
 | `remediate` | Discovery, then crypto-policy, nginx TLS groups, and SSH KEX. Later plays change the host |
 | `qualify_profile` | Score a CBOM or a directory of `*.cbom.json` files against one framework profile |
