@@ -107,7 +107,7 @@ from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     nginx_protocols_tls13_only,
     openssl_version_at_least,
     platform_class,
-    strongest_posture,
+    weakest_posture,
     rpm_major_at_least,
     rpm_package_installed,
 )
@@ -221,11 +221,33 @@ def _text_is_pqc(value):
     return algorithm_is_pqc(text)
 
 
+def _certificate_field(cert, names):
+    """Return the first non-empty certificate field from names."""
+    for name in names:
+        value = cert.get(name)
+        if value is None:
+            continue
+        text = str(value).strip()
+        if text:
+            return text
+    return ''
+
+
 def _certificate_posture(cert):
-    """Return hybrid, pqc_only, classical, or unknown for one certificate."""
-    return strongest_posture([
-        algorithm_posture(cert.get('public_key_algorithm', '')),
-        algorithm_posture(cert.get('signature_algorithm', '')),
+    """Return the weaker public-key and signature posture.
+
+    hybrid and pqc_only pass only when both algorithms are one of those.
+    A missing or unrecognized algorithm is unknown and fails the certificate.
+    """
+    public_key = _certificate_field(cert, (
+        'public_key_algorithm',
+        'public_key',
+        'public_key_type',
+    ))
+    signature = _certificate_field(cert, ('signature_algorithm',))
+    return weakest_posture([
+        algorithm_posture(public_key),
+        algorithm_posture(signature),
     ])
 
 
@@ -317,7 +339,7 @@ def evaluate_nginx_certificates(report):
         sig_algo = cert.get('signature_algorithm', 'unknown')
         rule_hash = short_hash(cert_path)
 
-        is_safe = _text_is_pqc(pub_type) or _text_is_pqc(sig_algo)
+        is_safe = _certificate_posture(cert) in ('hybrid', 'pqc_only')
 
         findings.append({
             'rule_id': f'pqc_nginx_cert_{rule_hash}',
@@ -1180,7 +1202,7 @@ def evaluate_windows_certificates(report):
         pub_algo = cert.get('public_key_algorithm', 'unknown')
         sig_algo = cert.get('signature_algorithm', 'unknown')
         subject = cert.get('subject', 'unknown')
-        is_safe = _text_is_pqc(pub_algo) or _text_is_pqc(sig_algo)
+        is_safe = _certificate_posture(cert) in ('hybrid', 'pqc_only')
         rule_hash = short_hash(cert.get('path', subject))
         findings.append(make_finding(
             f'pqc_windows_cert_{rule_hash}',
@@ -1188,7 +1210,7 @@ def evaluate_windows_certificates(report):
             'pass' if is_safe else 'fail',
             'medium',
             'Certificates',
-            'A Windows certificate passes when its public key or signature names a PQC algorithm.',
+            'A Windows certificate passes when its public key and signature are both post-quantum or hybrid.',
             'Inspect the certificate store entry.',
             'Re-issue the certificate with an ML-DSA or SLH-DSA key when the platform can.',
             f'Public key: {pub_algo}, Signature: {sig_algo}',

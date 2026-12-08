@@ -11,7 +11,7 @@ import re
 
 from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     algorithm_posture,
-    strongest_posture,
+    weakest_posture,
 )
 
 _SUBJECT = re.compile(r'(?m)^subject=(.+)$')
@@ -37,7 +37,7 @@ def _first(pattern, text):
 
 
 def _record(path, store, subject, issuer, expires, signature, public_key, public_key_size):
-    posture = strongest_posture([
+    posture = weakest_posture([
         algorithm_posture(public_key),
         algorithm_posture(signature),
     ])

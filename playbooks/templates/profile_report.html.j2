@@ -49,7 +49,9 @@
         td { padding: 8px 12px; border-bottom: 1px solid var(--rh-gray-200); vertical-align: top; }
         tr:last-child td { border-bottom: none; }
         .badge { display: inline-block; padding: 2px 8px; border-radius: 2px; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
-        .badge.allow, .badge.pass, .badge.acceptable { background: var(--rh-green-500); color: var(--rh-white); }
+        .badge.allow, .badge.pass { background: var(--rh-green-500); color: var(--rh-white); }
+        .badge.acceptable { background: var(--rh-blue-100); color: var(--rh-blue-500); }
+        .badge.milestone { background: var(--rh-gray-200); color: var(--rh-black); text-transform: none; letter-spacing: 0; margin-left: 6px; }
         .badge.deprecated { background: var(--rh-orange-500); color: var(--rh-black); }
         .badge.deny, .badge.disallowed, .badge.classical { background: var(--rh-danger-500); color: var(--rh-white); }
         .badge.not_applicable, .badge.not_checked, .badge.unknown, .badge.absent { background: var(--rh-gray-500); color: var(--rh-white); }
@@ -118,11 +120,12 @@
                 <h3>
                     {{ decision.profile | e }}
                     <span class="badge {{ decision.verdict | e }}">{{ decision.verdict | e }}</span>
+                    <span class="badge milestone">milestone {{ decision.current_milestone | e or 'n/a' }}</span>
                 </h3>
                 <p class="note">
                     As of {{ decision.as_of | e }}.
-                    Milestone {{ decision.current_milestone | e or 'n/a' }}.
                     allow_now {{ 'yes' if decision.allow_now else 'no' }}.
+                    An acceptable control is a gap this milestone still permits.
                     {% if decision.verdict == 'not_applicable' %}
                     {{ decision.reason | default('') | e }}
                     {% endif %}

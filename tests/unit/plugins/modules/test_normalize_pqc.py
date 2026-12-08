@@ -630,6 +630,37 @@ class TestRawAlgorithmScoring:
         certs = [f for f in result['findings'] if f['rule_id'].startswith('pqc_cert_')]
         assert certs[0]['status'] == 'pass'
 
+    def test_mixed_certificate_fails_on_the_weaker_algorithm(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['system_certificates'] = [{
+            'path': '/etc/pki/tls/certs/server.pem',
+            'subject': 'CN=mixed',
+            'issuer': 'CN=CA',
+            'expires': 'Dec 2027',
+            'signature_algorithm': 'sha256WithRSAEncryption',
+            'public_key_algorithm': 'ML-DSA-65',
+            'public_key_size': 0,
+        }]
+        result = _run_module(report)
+        certs = [f for f in result['findings'] if f['rule_id'].startswith('pqc_cert_')]
+        assert certs[0]['status'] == 'fail'
+        assert 'posture classical' in certs[0]['evidence']['actual_value']
+
+    def test_certificate_with_unknown_signature_fails(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['system_certificates'] = [{
+            'path': '/etc/pki/tls/certs/server.pem',
+            'subject': 'CN=partial',
+            'issuer': 'CN=CA',
+            'expires': 'Dec 2027',
+            'public_key_algorithm': 'ML-DSA-65',
+            'public_key_size': 0,
+        }]
+        result = _run_module(report)
+        certs = [f for f in result['findings'] if f['rule_id'].startswith('pqc_cert_')]
+        assert certs[0]['status'] == 'fail'
+        assert 'posture unknown' in certs[0]['evidence']['actual_value']
+
     def test_negotiated_mlkem_group_passes(self):
         report = dict(CRYPTO_REPORT_VULNERABLE)
         report['tls_services'] = [{

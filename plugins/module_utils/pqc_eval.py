@@ -135,6 +135,24 @@ def strongest_posture(postures):
     return chosen
 
 
+def weakest_posture(postures):
+    """Return the weakest posture in a list.
+
+    unknown is weaker than classical, which is weaker than pqc_only, which
+    is weaker than hybrid. An empty list is unknown. A name outside those
+    four postures counts as unknown. A certificate uses this so one
+    post-quantum algorithm cannot hide a classical or missing one.
+    """
+    if not postures:
+        return 'unknown'
+    chosen = 'hybrid'
+    for posture in postures:
+        name = posture if posture in _POSTURE_RANK else 'unknown'
+        if _POSTURE_RANK[name] < _POSTURE_RANK[chosen]:
+            chosen = name
+    return chosen
+
+
 def text_posture(algorithm_text):
     """Classify a config or algorithm list.
 
