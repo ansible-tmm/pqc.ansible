@@ -1,0 +1,15 @@
+galaxy_info:
+  role_name: remediate_cnsa_2_0
+  author: Nuno Martins (@nunom11)
+  description: >
+    CNSA 2.0 safe remediation records the manual gap and does not change the host.
+    The generic PQC subpolicy and ML-KEM-768 hybrid SSH exchange fail this profile.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+        - "10"
+dependencies: []

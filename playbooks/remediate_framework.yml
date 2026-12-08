@@ -1,0 +1,73 @@
+# Apply the safe remediation for one framework profile.
+#
+# The role adds a hybrid SSH key exchange or nginx TLS groups where that
+# profile can use them. It does not remove classical algorithms, replace
+# certificates, or apply a CNSA-only suite. cnsa-2.0 and pci-dss-12.3.3
+# record the manual gap and do not change the host.
+#
+# Extra vars:
+#   pqc_remediate_profile: one profile id
+#   pqc_safe_dry_run: true assesses and does not write
+#   pqc_report_host: inventory hostname skipped by this play
+#
+#   ansible-playbook playbooks/remediate_framework.yml -i inventory.yml \
+#     -e pqc_remediate_profile=nist-ir-8547 \
+#     -e pqc_safe_dry_run=true
+
+- name: Apply one safe framework remediation
+  hosts: all:!localhost
+  become: true
+  gather_facts: true
+
+  tasks:
+    - name: Require a known profile id
+      ansible.builtin.assert:
+        that:
+          - pqc_remediate_profile is defined
+          - pqc_remediate_profile in pqc_safe_profiles
+        fail_msg: >-
+          Set pqc_remediate_profile to one of {{ pqc_safe_profiles | join(', ') }}.
+      vars:
+        pqc_safe_profiles:
+          - nist-ir-8547
+          - nist-ir-8547-high-impact
+          - bsi-tr-02102-1
+          - eu-pqc-high-risk
+          - cnsa-2.0
+          - pci-dss-12.3.3
+
+    - name: Skip the report host
+      ansible.builtin.meta: end_host
+      when:
+        - pqc_report_host | default('') | length > 0
+        - inventory_hostname == pqc_report_host
+
+    - name: Remediate NIST IR 8547
+      ansible.builtin.include_role:
+        name: pqc.ansible.remediate_nist_ir_8547
+      when: pqc_remediate_profile == 'nist-ir-8547'
+
+    - name: Remediate NIST IR 8547 high impact
+      ansible.builtin.include_role:
+        name: pqc.ansible.remediate_nist_ir_8547_high_impact
+      when: pqc_remediate_profile == 'nist-ir-8547-high-impact'
+
+    - name: Remediate BSI TR-02102-1
+      ansible.builtin.include_role:
+        name: pqc.ansible.remediate_bsi_tr_02102_1
+      when: pqc_remediate_profile == 'bsi-tr-02102-1'
+
+    - name: Remediate EU high-risk
+      ansible.builtin.include_role:
+        name: pqc.ansible.remediate_eu_pqc_high_risk
+      when: pqc_remediate_profile == 'eu-pqc-high-risk'
+
+    - name: Remediate CNSA 2.0
+      ansible.builtin.include_role:
+        name: pqc.ansible.remediate_cnsa_2_0
+      when: pqc_remediate_profile == 'cnsa-2.0'
+
+    - name: Remediate PCI DSS 12.3.3
+      ansible.builtin.include_role:
+        name: pqc.ansible.remediate_pci_dss_12_3_3
+      when: pqc_remediate_profile == 'pci-dss-12.3.3'

@@ -1,0 +1,13 @@
+argument_specs:
+  main:
+    short_description: Additive remediation for the eu-pqc-high-risk profile
+    description:
+      - Prepends a hybrid SSH key exchange to the current list.
+      - Sets nginx hybrid groups when nginx is installed.
+      - Does not write firmware-update evidence and does not change signatures.
+    options:
+      pqc_safe_dry_run:
+        type: bool
+        required: false
+        default: false
+        description: Assess only. Do not write sshd or nginx configuration.

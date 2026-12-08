@@ -1,0 +1,16 @@
+- name: Record the CNSA 2.0 safe remediation
+  ansible.builtin.set_fact:
+    pqc_safe_remediation:
+      profile: cnsa-2.0
+      dry_run: "{{ pqc_safe_dry_run | bool }}"
+      applied: []
+      manual:
+        - ML-KEM-1024 key establishment
+        - ML-DSA-87, LMS, or XMSS signatures
+        - AES-256 and SHA-384 or SHA-512 as the only symmetric suite
+        - firmware-signing evidence
+        - FIPS 140 validated module evidence
+
+- name: Show the CNSA 2.0 safe remediation
+  ansible.builtin.debug:
+    msg: "{{ pqc_safe_remediation }}"

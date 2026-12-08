@@ -1,0 +1,15 @@
+galaxy_info:
+  role_name: remediate_nist_ir_8547_high_impact
+  author: Nuno Martins (@nunom11)
+  description: >
+    Additive NIST IR 8547 high-impact remediation. Same transport changes
+    as remediate_nist_ir_8547, with nginx held to TLS 1.3.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+        - "10"
+dependencies: []

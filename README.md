@@ -151,6 +151,23 @@ PQC remediation changes three controls. It does not issue post-quantum certifica
 
 `remediate_certificates` and `vault_issue_cert` issue classical certificates to explicit paths. They are not part of `playbooks/remediate.yml` and do not change the PQC score.
 
+`playbooks/remediate_framework.yml` runs one safe role for a profile. The role prepends a hybrid SSH key exchange and, where that profile can use it, nginx TLS 1.3 groups. Classical algorithms stay. `cnsa-2.0` and `pci-dss-12.3.3` do not change the host.
+
+| Profile | Role | What it changes |
+|---------|------|-----------------|
+| `nist-ir-8547` | `remediate_nist_ir_8547` | `:PQC` subpolicy, hybrid SSH key exchange, nginx TLS 1.3 groups |
+| `nist-ir-8547-high-impact` | `remediate_nist_ir_8547_high_impact` | Same, with nginx held to TLS 1.3 |
+| `bsi-tr-02102-1` | `remediate_bsi_tr_02102_1` | Hybrid SSH key exchange and nginx groups |
+| `eu-pqc-high-risk` | `remediate_eu_pqc_high_risk` | Hybrid SSH key exchange and nginx groups |
+| `cnsa-2.0` | `remediate_cnsa_2_0` | Nothing. The gap stays manual |
+| `pci-dss-12.3.3` | `remediate_pci_dss_12_3_3` | Nothing. The discover scan is the inventory |
+
+```bash
+ansible-playbook playbooks/remediate_framework.yml -i inventory.yml \
+  -e pqc_remediate_profile=nist-ir-8547 \
+  -e pqc_safe_dry_run=true
+```
+
 All PQC remediation roles support dry-run mode. SSH and nginx changes are validated before they are kept. A failed `sshd -t` or `nginx -t` removes the drop-in.
 
 `playbooks/report_scanned_assets.yml` scans the host and writes `/tmp/pqc-reports/remediation/<hostname>.json`. It does not change the host. `deploy` names `remediate_crypto_policy`, `remediate_nginx_tls`, and `remediate_sshd` when the scan shows they apply. `manual` lists service certificates, private keys, keystores, IdM, certmonger, directory certificates, and DNSSEC keys for the team to schedule. Private key files are not opened.
@@ -300,6 +317,12 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | `remediate_nginx_tls` | nginx TLS protocols and key-exchange groups |
 | `remediate_sshd` | Prepend PQC KEX algorithms to the effective sshd list |
 | `remediate_from_plan` | Apply the CBOM remediation plan from `ingest_cbom`; automatable entries run, manual entries are reported |
+| `remediate_nist_ir_8547` | Additive NIST IR 8547 remediation. Classical algorithms and certificates stay |
+| `remediate_nist_ir_8547_high_impact` | Additive high-impact remediation. nginx is held to TLS 1.3 |
+| `remediate_bsi_tr_02102_1` | Hybrid SSH key exchange and nginx groups. No post-quantum-only policy |
+| `remediate_eu_pqc_high_risk` | Hybrid SSH key exchange and nginx groups. Firmware and signatures stay manual |
+| `remediate_cnsa_2_0` | Records the CNSA 2.0 gap. Does not change the host |
+| `remediate_pci_dss_12_3_3` | Records that the discover scan is the PCI inventory. Does not change the host |
 | `report_scanned_assets` | Write a per-host JSON review of scanned assets. Does not change the host |
 | `report_server` | Copy the controller report directory onto a host and serve it with nginx on port 8080 |
 
@@ -310,6 +333,7 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | `discover_and_qualify` | Read-only scan, one CBOM per host, and an HTML/JSON report against the framework profiles. `pqc_report_host` publishes that report over HTTP |
 | `report_scanned_assets` | Read-only scan and a per-host JSON list of roles to review and assets that stay manual |
 | `remediate` | Discovery, then crypto-policy, nginx TLS groups, and SSH KEX. Later plays change the host |
+| `remediate_framework` | One safe framework role. `cnsa-2.0` and `pci-dss-12.3.3` do not change the host |
 | `qualify_profile` | Score a CBOM or a directory of `*.cbom.json` files against one framework profile |
 | `remediate_from_cbom` | Evaluate a CBOM, apply the automatable plan, report manual interventions |
 | `issue_certificate` | Classical Vault certificate to explicit paths |

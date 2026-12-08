@@ -1,0 +1,49 @@
+- name: Append the PQC crypto-policy subpolicy
+  ansible.builtin.include_role:
+    name: pqc.ansible.remediate_crypto_policy
+  vars:
+    remediate_crypto_policy_base: ""
+    remediate_crypto_policy_subpolicies:
+      - PQC
+    remediate_crypto_policy_subpolicy_only: true
+    remediate_crypto_restart_services: []
+    remediate_crypto_dry_run: "{{ pqc_safe_dry_run | bool }}"
+
+- name: Prepend a hybrid SSH key exchange
+  ansible.builtin.include_role:
+    name: pqc.ansible.remediate_sshd
+  vars:
+    remediate_sshd_manage_ciphers: false
+    remediate_sshd_manage_macs: false
+    remediate_sshd_manage_host_key_algorithms: false
+    remediate_sshd_regenerate_host_keys: false
+    remediate_sshd_dry_run: "{{ pqc_safe_dry_run | bool }}"
+
+- name: Hold nginx to TLS 1.3 and hybrid groups
+  ansible.builtin.include_role:
+    name: pqc.ansible.remediate_nginx_tls
+  vars:
+    remediate_nginx_replace_certs: false
+    remediate_nginx_enable_hsts: false
+    remediate_nginx_enable_stapling: false
+    remediate_nginx_ssl_protocols: TLSv1.3
+    remediate_nginx_ssl_ecdh_curve: "X25519MLKEM768:X25519:secp384r1"
+    remediate_nginx_dry_run: "{{ pqc_safe_dry_run | bool }}"
+
+- name: Record the high-impact safe remediation
+  ansible.builtin.set_fact:
+    pqc_safe_remediation:
+      profile: nist-ir-8547-high-impact
+      dry_run: "{{ pqc_safe_dry_run | bool }}"
+      applied:
+        - crypto-policy PQC subpolicy when the module is installed
+        - hybrid SSH key exchange prepended to the current list
+        - nginx TLS 1.3 and hybrid groups when nginx is installed
+      manual:
+        - TLS services other than nginx
+        - classical certificates and signatures
+        - classical key agreement left in place
+
+- name: Show the high-impact safe remediation
+  ansible.builtin.debug:
+    msg: "{{ pqc_safe_remediation }}"

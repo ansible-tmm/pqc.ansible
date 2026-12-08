@@ -1,0 +1,12 @@
+argument_specs:
+  main:
+    short_description: Report-only remediation for the pci-dss-12.3.3 profile
+    description:
+      - Does not change crypto-policy, SSH, nginx, or certificates.
+      - The discover scan writes the inventory this profile checks.
+    options:
+      pqc_safe_dry_run:
+        type: bool
+        required: false
+        default: false
+        description: Accepted for the same interface as the other safe roles. This role never writes.

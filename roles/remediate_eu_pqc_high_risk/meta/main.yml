@@ -1,0 +1,15 @@
+galaxy_info:
+  role_name: remediate_eu_pqc_high_risk
+  author: Nuno Martins (@nunom11)
+  description: >
+    Additive EU high-risk remediation. Prepends a hybrid SSH key exchange
+    and hybrid nginx groups. Firmware updates and signatures stay manual.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+        - "10"
+dependencies: []

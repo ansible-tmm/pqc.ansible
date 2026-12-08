@@ -1,0 +1,15 @@
+galaxy_info:
+  role_name: remediate_bsi_tr_02102_1
+  author: Nuno Martins (@nunom11)
+  description: >
+    Additive BSI TR-02102-1 remediation. Prepends a hybrid SSH key exchange
+    and hybrid nginx groups. Does not enable a post-quantum-only policy.
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+        - "10"
+dependencies: []

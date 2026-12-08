@@ -1,0 +1,37 @@
+- name: Prepend a hybrid SSH key exchange
+  ansible.builtin.include_role:
+    name: pqc.ansible.remediate_sshd
+  vars:
+    remediate_sshd_manage_ciphers: false
+    remediate_sshd_manage_macs: false
+    remediate_sshd_manage_host_key_algorithms: false
+    remediate_sshd_regenerate_host_keys: false
+    remediate_sshd_dry_run: "{{ pqc_safe_dry_run | bool }}"
+
+- name: Offer hybrid TLS groups on nginx
+  ansible.builtin.include_role:
+    name: pqc.ansible.remediate_nginx_tls
+  vars:
+    remediate_nginx_replace_certs: false
+    remediate_nginx_enable_hsts: false
+    remediate_nginx_enable_stapling: false
+    remediate_nginx_ssl_protocols: TLSv1.3
+    remediate_nginx_ssl_ecdh_curve: "X25519MLKEM768:X25519:secp384r1"
+    remediate_nginx_dry_run: "{{ pqc_safe_dry_run | bool }}"
+
+- name: Record the EU high-risk safe remediation
+  ansible.builtin.set_fact:
+    pqc_safe_remediation:
+      profile: eu-pqc-high-risk
+      dry_run: "{{ pqc_safe_dry_run | bool }}"
+      applied:
+        - hybrid SSH key exchange prepended to the current list
+        - nginx hybrid groups when nginx is installed
+      manual:
+        - signatures
+        - firmware-update evidence
+        - classical key agreement left in place
+
+- name: Show the EU high-risk safe remediation
+  ansible.builtin.debug:
+    msg: "{{ pqc_safe_remediation }}"

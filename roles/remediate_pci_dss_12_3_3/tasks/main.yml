@@ -1,0 +1,14 @@
+- name: Record the PCI DSS 12.3.3 safe remediation
+  ansible.builtin.set_fact:
+    pqc_safe_remediation:
+      profile: pci-dss-12.3.3
+      dry_run: "{{ pqc_safe_dry_run | bool }}"
+      applied: []
+      manual:
+        - discover_and_qualify writes the CBOM inventory
+        - cipher-suite locations come from that scan
+        - the annual review is the CBOM timestamp, not a host change
+
+- name: Show the PCI DSS 12.3.3 safe remediation
+  ansible.builtin.debug:
+    msg: "{{ pqc_safe_remediation }}"

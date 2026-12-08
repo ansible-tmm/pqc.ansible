@@ -1,0 +1,12 @@
+argument_specs:
+  main:
+    short_description: Report-only remediation for the cnsa-2.0 profile
+    description:
+      - Does not change crypto-policy, SSH, nginx, or certificates.
+      - ML-KEM-768 and the generic PQC subpolicy do not satisfy CNSA 2.0.
+    options:
+      pqc_safe_dry_run:
+        type: bool
+        required: false
+        default: false
+        description: Accepted for the same interface as the other safe roles. This role never writes.
