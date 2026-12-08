@@ -105,28 +105,50 @@ Host-probe conditions (os-release, `sshd -T`, `update-crypto-policies`, TLS hand
 
 ### Framework profiles
 
-`playbooks/discover_and_qualify.yml` scans the RHEL hosts, writes one CBOM per host, and judges every CBOM against the profiles. It does not change the scanned host. The fleet report is `profile-report.html` and `profile-report.json` under `pqc_report_dir` (default `/tmp/pqc-reports`). One decision JSON is also written at `profiles/<profile>/<host>.json`.
+A file in `profiles/` is a rulebook. `playbooks/discover_and_qualify.yml` compares a host's cryptographic inventory with those rules. The scan does not change the host.
 
-On Automation Controller those files live on the execution node and disappear when the job ends. Set `pqc_report_host` to an inventory hostname and the play copies the directory there and serves it with nginx on port 8080, the same shape as the local report server. That host is not scanned. The index is `profile-report.html`.
+1. `crypto_posture_snapshot` reads each host except localhost. When `pqc_report_host` is set, that host is skipped too.
+2. `normalize_pqc` scores the scan and `generate_cbom` writes one CycloneDX 1.6 CBOM per scanned host on the controller. A certificate passes only when both its public key and its signature are `hybrid` or `pqc_only`.
+3. On localhost, `qualify_profile` reads each profile on the controller and compares it with every CBOM. Inventory groups decide whether a scoped profile applies. Pass `pqc_profiles` to judge a subset.
+4. The play writes the fleet report. When `pqc_report_host` is an inventory hostname, the last play copies the whole directory onto that host and nginx serves it. A job that fails during qualification does not reach this copy.
+
+#### Where a run leaves the files
+
+During the job the controller writes `pqc_report_dir` (default `/tmp/pqc-reports`). On Automation Controller that directory is on the execution node and is removed when the job ends. The copy that remains is on the report host, at `/var/www/pqc-reports`, served on port 8080. Directory listing is on. `profile-report.html` is the index. `/health` returns ok.
+
+The filename stem is `inventory_hostname` with every character outside `A-Za-z0-9._-` replaced by `_`. Dots stay, so `rhel01.neuromancer.io` stays `rhel01.neuromancer.io`. The report host is not scanned, so it has no CBOM of its own. `pqc_report_host` must match the inventory hostname exactly, and that host must stay in the job.
+
+| File | Path under the report directory | Published URL |
+|------|----------------------------------|---------------|
+| One CBOM per scanned host | `<hostname>.cbom.json` | `http://<pqc_report_host>:8080/<hostname>.cbom.json` |
+| Fleet HTML | `profile-report.html` | `http://<pqc_report_host>:8080/` |
+| Fleet JSON | `profile-report.json` | `http://<pqc_report_host>:8080/profile-report.json` |
+| One decision per host and profile | `profiles/<profile>/<hostname>.json` | `http://<pqc_report_host>:8080/profiles/<profile>/<hostname>.json` |
 
 ```bash
 ansible-playbook playbooks/discover_and_qualify.yml -i inventory.yml
 ansible-playbook playbooks/discover_and_qualify.yml -i inventory.yml \
-  -e pqc_report_host=rhel02-wave.neuromancer.io
+  -e pqc_report_host=rhel02.neuromancer.io
 ```
 
-`verdict` is `allow`, `deprecated`, `deny`, or `not_applicable`. Omit `pqc_as_of` to judge each host on the timestamp in its CBOM. Pass `-e pqc_as_of=2036-01-01` to see a later milestone, or `-e pqc_profiles=nist-ir-8547,bsi-tr-02102-1` to judge a subset.
+With that extra var the CBOMs are at `http://rhel02.neuromancer.io:8080/rhel01.neuromancer.io.cbom.json` and the same pattern for each other scanned host. Open `http://rhel02.neuromancer.io:8080/` for the directory listing and the HTML report.
+
+#### How a profile judges a CBOM
+
+Each profile has a scope, milestones, and controls. Scope uses inventory groups. A host outside the scope gets `not_applicable`. A control uses `every` (all matching components), `any` (one is enough), or `document` (the CBOM itself). Omit `pqc_as_of` to judge each host on the timestamp in its CBOM. Pass `-e pqc_as_of=2036-01-01` to see a later milestone.
+
+| Profile | Applies when the host is in | What it checks |
+|---------|------------------------------|----------------|
+| `nist-ir-8547` | every host | Every public-key algorithm is post-quantum. A miss is `acceptable` until 2031 and disallowed from 2036 |
+| `nist-ir-8547-high-impact` | `high-impact` or `hva` | The same public-key rule, plus TLS 1.3 |
+| `bsi-tr-02102-1` | every host | Key agreement and signatures are hybrid. A pure post-quantum suite fails |
+| `eu-pqc-high-risk` | `finance` or `critical-infrastructure` | Hybrid key agreement and signatures, plus firmware-update evidence |
+| `cnsa-2.0` | every host | ML-KEM-1024 for key establishment, ML-DSA-87 or LMS or XMSS signatures, AES-256, SHA-384 or SHA-512, plus firmware-signing and FIPS 140 evidence. ML-KEM-768 fails. A miss is `acceptable` until 2027-01-01 |
+| `pci-dss-12.3.3` | `cardholder` or `pci` | The CBOM exists, TLS cipher suites are recorded, and the CBOM is under 365 days old. Algorithms are out of scope |
+
+The host `verdict` is `allow`, `deprecated`, `deny`, or `not_applicable`. `allow` means nothing is disallowed and nothing was left unchecked. A control can still be `acceptable`: that is a gap the current milestone permits, and its HTML badge is blue. `deny` is a disallowed control or a control the CBOM could not answer. `deprecated` is the middle state. The report shows the verdict beside the current milestone id.
 
 `playbooks/qualify_profile.yml` compares an existing CBOM with one profile. Use it when the scan already wrote `*.cbom.json` files. Scoped profiles use the host's inventory groups. `qualify_profile.yml` reads those groups from `pqc_profile_groups`.
-
-| Profile | Applies when the host is in |
-|---------|------------------------------|
-| `nist-ir-8547` | every host |
-| `cnsa-2.0` | every host |
-| `bsi-tr-02102-1` | every host |
-| `nist-ir-8547-high-impact` | `high-impact` or `hva` |
-| `eu-pqc-high-risk` | `finance` or `critical-infrastructure` |
-| `pci-dss-12.3.3` | `cardholder` or `pci` |
 
 ```bash
 ansible-playbook playbooks/qualify_profile.yml \
@@ -167,6 +189,8 @@ ansible-playbook playbooks/remediate_framework.yml -i inventory.yml \
   -e pqc_remediate_profile=nist-ir-8547 \
   -e pqc_safe_dry_run=true
 ```
+
+These roles do not rewrite the CBOM. Run `discover_and_qualify` again and read the new `*.cbom.json` on the report host. Classical certificates and signatures remain in that CBOM, so the next verdict still reports them. CNSA 2.0 rejects the ML-KEM-768 hybrid that the SSH and nginx changes advertise. PCI DSS 12.3.3 is the discover scan itself: a fresh CBOM is the inventory.
 
 All PQC remediation roles support dry-run mode. SSH and nginx changes are validated before they are kept. A failed `sshd -t` or `nginx -t` removes the drop-in.
 
