@@ -373,6 +373,7 @@ class CbomBuilder:
         self._add_dependency(cert_ref, sig_algo_ref)
         self._add_dependency(cert_ref, key_ref)
         self._add_dependency(self._host_ref, cert_ref)
+        return cert_ref
 
     def add_ssh_host_key(self, key_data):
         """Add an SSH host key and its algorithm."""
@@ -403,6 +404,42 @@ class CbomBuilder:
         self._components.append(key_component)
         self._add_dependency(key_ref, algo_ref)
         self._add_dependency(self._host_ref, key_ref)
+        return key_ref
+
+    def add_key_material(self, key_data, label, material_type, material_format):
+        """Add a key file from public metadata. Key bytes are not accepted."""
+        algo = key_data.get('algorithm') or key_data.get('public_key_algorithm') or 'unknown'
+        bits = int(key_data.get('bits') or key_data.get('public_key_size') or 0)
+        key_path = key_data.get('path') or 'unknown'
+        algo_ref = self._get_or_create_algorithm(str(algo), bits)
+        key_ref = _stable_ref('keyfile', '%s:%s' % (material_format, key_path))
+        material = {
+            'type': material_type,
+            'algorithmRef': algo_ref,
+            'state': 'active',
+            'format': material_format,
+        }
+        if bits:
+            material['size'] = bits
+        component = {
+            'type': 'cryptographic-asset',
+            'bom-ref': key_ref,
+            'name': '%s: %s' % (label, algo),
+            'cryptoProperties': {
+                'assetType': 'related-crypto-material',
+                'relatedCryptoMaterialProperties': material,
+            },
+        }
+        private_path = key_data.get('private_path') or ''
+        if private_path:
+            component['properties'] = [{
+                'name': 'pqc:private-key-path',
+                'value': str(private_path),
+            }]
+        self._components.append(component)
+        self._add_dependency(key_ref, algo_ref)
+        self._add_dependency(self._host_ref, key_ref)
+        return key_ref
 
     def add_tls_service(self, svc_data, service):
         """Add a TLS service protocol and its algorithms."""
@@ -644,6 +681,53 @@ def transform_report(report):
 
     for cert in report.get('java_certificates', []):
         builder.add_certificate(cert, 'javacert')
+
+    for identity in report.get('service_identities') or []:
+        if not isinstance(identity, dict):
+            continue
+        service = str(identity.get('service') or '')
+        cert = identity.get('certificate') or {}
+        if service != 'nginx' and isinstance(cert, dict) and cert.get('path'):
+            builder._tag_service(builder.add_certificate(cert, 'svccert'), service)
+        key = identity.get('key') or {}
+        if isinstance(key, dict) and key.get('path'):
+            builder._tag_service(
+                builder.add_key_material(key, 'Private key', 'private-key', 'PEM'),
+                service,
+            )
+
+    for key in report.get('private_keys') or []:
+        if isinstance(key, dict) and key.get('path'):
+            builder.add_key_material(key, 'Private key', 'private-key', 'PEM')
+
+    for cert in report.get('ipsec_certificates') or []:
+        builder.add_certificate(cert, 'ipsec')
+
+    for request in report.get('certmonger_requests') or []:
+        if not isinstance(request, dict):
+            continue
+        cert = request.get('certificate') or {}
+        if isinstance(cert, dict) and cert.get('path'):
+            builder.add_certificate(cert, 'certmonger')
+        key = request.get('key') or {}
+        if isinstance(key, dict) and key.get('path'):
+            builder.add_key_material(key, 'Certmonger key', 'private-key', 'PEM')
+
+    for cert in report.get('idm_certificates') or []:
+        builder.add_certificate(cert, 'idm')
+
+    for store in report.get('application_keystores') or []:
+        if not isinstance(store, dict):
+            continue
+        for cert in store.get('certificates') or []:
+            builder.add_certificate(cert, 'keystore')
+
+    for cert in report.get('directory_certificates') or []:
+        builder.add_certificate(cert, 'dirsrv')
+
+    for key in report.get('dnssec_keys') or []:
+        if isinstance(key, dict) and key.get('path'):
+            builder.add_key_material(key, 'DNSSEC key', 'public-key', 'DNSSEC')
 
     for cert in report.get('nginx_certificates', []):
         builder.add_certificate(cert, 'nginxcert')

@@ -1,0 +1,15 @@
+---
+galaxy_info:
+  role_name: report_scanned_assets
+  author: Nuno Martins (@nunom11)
+  description: >
+    Write a per-host JSON report of scanned cryptographic assets for later review.
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+        - "10"
+dependencies: []

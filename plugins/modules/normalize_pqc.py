@@ -1262,6 +1262,184 @@ def evaluate_windows_openssh(report):
     )]
 
 
+def _material_cert(value):
+    """Return True when a certificate record has a path."""
+    return isinstance(value, dict) and bool(value.get('path'))
+
+
+def _key_is_scored(key):
+    """Return True when a key record has a readable algorithm."""
+    if not isinstance(key, dict) or not key.get('path'):
+        return False
+    if key.get('readable') is False:
+        return False
+    algorithm = str(key.get('algorithm') or '').strip().lower()
+    return algorithm not in ('', 'unknown')
+
+
+def _key_findings(keys, rule_prefix, category, check_text):
+    """Build one finding per readable key. Hybrid and pure PQC both pass."""
+    findings = []
+    for key in keys or []:
+        if not _key_is_scored(key):
+            continue
+        path = key.get('path', 'unknown')
+        algo = key.get('algorithm', 'unknown')
+        bits = _bits(key.get('bits', 0))
+        posture = key.get('risk') or algorithm_posture(algo)
+        is_safe = posture in ('hybrid', 'pqc_only')
+        rule_id = '%s_%s' % (rule_prefix, short_hash(path))
+        severity = 'high' if (not is_safe and bits and bits < 2048) else 'medium'
+        findings.append({
+            'rule_id': rule_id,
+            'title': 'Key PQC Readiness: %s' % os.path.basename(str(path)),
+            'status': 'pass' if is_safe else 'fail',
+            'severity': severity,
+            'category': category,
+            'description': (
+                'Key at %s must use a post-quantum or hybrid algorithm. '
+                'Classical is a failure. An unreadable key is inventoried and not scored.'
+                % path
+            ),
+            'check_text': check_text,
+            'fix_text': 'Replace the key with a PQC or hybrid key when the service can load one.',
+            'evidence': {
+                'actual_value': '%s %s-bit, posture %s' % (algo, bits, posture),
+                'expected_value': 'hybrid or pqc_only',
+                'message': 'Key at %s, posture: %s' % (path, posture),
+                'scanner_rule_id': rule_id,
+            },
+            'remediation': {
+                'role': 'reissue_certificate_pqc',
+                'available': False,
+                'disruption': 'high',
+            },
+        })
+    return findings
+
+
+def _nested_certificates(rows, field):
+    """Return certificate records stored on a list of parent rows."""
+    certs = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        cert = row.get(field) or {}
+        if _material_cert(cert):
+            certs.append(cert)
+    return certs
+
+
+def _nested_keys(rows, field):
+    """Return key records stored on a list of parent rows."""
+    keys = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        key = row.get(field) or {}
+        if isinstance(key, dict) and key.get('path'):
+            keys.append(key)
+    return keys
+
+
+def evaluate_service_identities(report):
+    """Evaluate service certificates and private keys.
+
+    Nginx certificates are already scored by evaluate_nginx_certificates.
+    """
+    findings = []
+    identities = report.get('service_identities') or []
+    service_certs = []
+    for row in identities:
+        if not isinstance(row, dict) or row.get('service') == 'nginx':
+            continue
+        cert = row.get('certificate') or {}
+        if _material_cert(cert):
+            service_certs.append(cert)
+    findings.extend(_certificate_findings(
+        service_certs,
+        'pqc_svc_cert',
+        'Inspect certificate: openssl x509 -in <path> -noout -text',
+    ))
+    findings.extend(_key_findings(
+        _nested_keys(identities, 'key') + (report.get('private_keys') or []),
+        'pqc_private_key',
+        'Key Material',
+        'Run: openssl pkey -in <path> -noout -text_pub',
+    ))
+    return findings
+
+
+def evaluate_ipsec_certificates(report):
+    """Evaluate Libreswan NSS certificates."""
+    return _certificate_findings(
+        report.get('ipsec_certificates') or [],
+        'pqc_ipsec_cert',
+        'Run: certutil -L -d sql:/var/lib/ipsec/nss',
+    )
+
+
+def evaluate_certmonger(report):
+    """Evaluate certificates and keys tracked by certmonger."""
+    requests = report.get('certmonger_requests') or []
+    findings = _certificate_findings(
+        _nested_certificates(requests, 'certificate'),
+        'pqc_certmonger_cert',
+        'Run: getcert list',
+    )
+    findings.extend(_key_findings(
+        _nested_keys(requests, 'key'),
+        'pqc_certmonger_key',
+        'Key Material',
+        'Run: getcert list',
+    ))
+    return findings
+
+
+def evaluate_idm_certificates(report):
+    """Evaluate IdM and Dogtag certificates."""
+    return _certificate_findings(
+        report.get('idm_certificates') or [],
+        'pqc_idm_cert',
+        'Inspect /etc/ipa/ca.crt or certutil -L -d sql:/etc/pki/pki-tomcat/alias',
+    )
+
+
+def evaluate_keystores(report):
+    """Evaluate certificates inside application keystores that opened."""
+    certs = []
+    for store in report.get('application_keystores') or []:
+        if not isinstance(store, dict):
+            continue
+        for cert in store.get('certificates') or []:
+            if _material_cert(cert):
+                certs.append(cert)
+    return _certificate_findings(
+        certs,
+        'pqc_keystore_cert',
+        'Run: keytool -list -keystore <path> -v',
+    )
+
+
+def evaluate_directory_certificates(report):
+    """Evaluate 389 Directory Server certificates."""
+    return _certificate_findings(
+        report.get('directory_certificates') or [],
+        'pqc_dirsrv_cert',
+        'Run: certutil -L -d sql:/etc/dirsrv/slapd-<instance>',
+    )
+
+
+def evaluate_dnssec_keys(report):
+    """Evaluate BIND DNSSEC public keys."""
+    return _key_findings(
+        report.get('dnssec_keys') or [],
+        'pqc_dnssec_key',
+        'DNSSEC',
+        'Read the public key file named K*.key. Do not open the .private file.',
+    )
+
+
 def _collect_findings(report):
     """Run the evaluators that apply to this report's platform."""
     if str(report.get('platform', '')).strip().lower() == 'windows':
@@ -1278,6 +1456,13 @@ def _collect_findings(report):
     findings.extend(evaluate_openssl_providers(report))
     findings.extend(evaluate_certificates(report))
     findings.extend(evaluate_nginx_certificates(report))
+    findings.extend(evaluate_service_identities(report))
+    findings.extend(evaluate_ipsec_certificates(report))
+    findings.extend(evaluate_certmonger(report))
+    findings.extend(evaluate_idm_certificates(report))
+    findings.extend(evaluate_keystores(report))
+    findings.extend(evaluate_directory_certificates(report))
+    findings.extend(evaluate_dnssec_keys(report))
     findings.extend(evaluate_ssh_host_keys(report))
     findings.extend(evaluate_tls_services(report))
     findings.extend(evaluate_web_tls13(report))

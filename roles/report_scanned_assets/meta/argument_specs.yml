@@ -1,0 +1,16 @@
+---
+argument_specs:
+  main:
+    short_description: Write a per-host report of scanned assets for later remediation
+    description:
+      - Reads pqc_crypto_report from crypto_posture_snapshot.
+      - Writes one JSON file on the controller.
+      - Does not change crypto-policy, services, or certificate files.
+    options:
+      pqc_asset_report_dir:
+        type: str
+        required: false
+        default: /tmp/pqc-reports/remediation
+        description: >
+          Controller directory for the per-host JSON reports.
+          The report playbook places this under pqc_report_dir.

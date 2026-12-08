@@ -29,6 +29,21 @@
 - name: Scan the Java trust store
   ansible.builtin.import_tasks: java_certs.yml
 
+- name: Read service certificates and private keys
+  ansible.builtin.import_tasks: service_identities.yml
+
+- name: Scan IPsec NSS databases
+  ansible.builtin.import_tasks: ipsec_nss.yml
+
+- name: Read certmonger requests and IdM certificates
+  ansible.builtin.import_tasks: certmonger_idm.yml
+
+- name: Scan application keystores
+  ansible.builtin.import_tasks: keystores.yml
+
+- name: Scan directory server certificates and DNSSEC keys
+  ansible.builtin.import_tasks: directory_dns.yml
+
 - name: Probe listening TLS services
   ansible.builtin.import_tasks: tls_probe.yml
 

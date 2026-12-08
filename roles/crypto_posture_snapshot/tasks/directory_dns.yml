@@ -1,0 +1,126 @@
+---
+- name: Initialize directory and DNSSEC results
+  ansible.builtin.set_fact:
+    pqc_directory_certificates: []
+    pqc_dnssec_keys: []
+    _pqc_nss_scan_rows: []
+  when: pqc_collect_directory_certs | bool or pqc_collect_dnssec_keys | bool
+
+- name: Find 389 Directory Server NSS databases
+  ansible.builtin.find:
+    paths: "{{ pqc_dirsrv_root }}"
+    patterns:
+      - cert9.db
+      - cert8.db
+    recurse: true
+    file_type: file
+  register: _pqc_dirsrv_db_find
+  failed_when: false
+  when: pqc_collect_directory_certs | bool
+
+- name: Prefer the SQL NSS database in each 389 Directory Server instance
+  ansible.builtin.set_fact:
+    _pqc_dirsrv_dbs: >-
+      {{
+        _pqc_dirsrv_db_find.files | default([])
+        | map(attribute='path')
+        | list
+        | pqc.ansible.dirsrv_nss_databases
+      }}
+  when: pqc_collect_directory_certs | bool
+
+- name: Read each 389 Directory Server NSS database
+  ansible.builtin.include_tasks: scan_nss_database.yml
+  vars:
+    pqc_nss_scan_db: "{{ item }}"
+    pqc_nss_scan_store: dirsrv
+  loop: "{{ _pqc_dirsrv_dbs | default([]) }}"
+  loop_control:
+    label: "{{ item }}"
+  when: pqc_collect_directory_certs | bool
+
+- name: Record 389 Directory Server certificates
+  ansible.builtin.set_fact:
+    pqc_directory_certificates: "{{ _pqc_nss_scan_rows | default([]) }}"
+  when: pqc_collect_directory_certs | bool
+
+- name: Find DNSSEC public key files
+  ansible.builtin.find:
+    paths: "{{ item }}"
+    patterns:
+      - "K*.key"
+    recurse: true
+    file_type: file
+  loop: "{{ pqc_dnssec_key_paths }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_dnssec_finds
+  failed_when: false
+  when: pqc_collect_dnssec_keys | bool
+
+- name: Read DNSSEC public key files
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: >-
+    {{
+      _pqc_dnssec_finds.results | default([])
+      | selectattr('files', 'defined')
+      | map(attribute='files')
+      | flatten
+      | map(attribute='path')
+      | unique
+      | list
+    }}
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_dnssec_slurps
+  failed_when: false
+  when: pqc_collect_dnssec_keys | bool
+
+- name: Stat DNSSEC private key siblings
+  ansible.builtin.stat:
+    path: "{{ item | regex_replace('\\.key$', '.private') }}"
+  loop: >-
+    {{
+      _pqc_dnssec_finds.results | default([])
+      | selectattr('files', 'defined')
+      | map(attribute='files')
+      | flatten
+      | map(attribute='path')
+      | unique
+      | list
+    }}
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_dnssec_private_stats
+  failed_when: false
+  when: pqc_collect_dnssec_keys | bool
+
+- name: Record DNSSEC public keys
+  ansible.builtin.set_fact:
+    pqc_dnssec_keys: "{{ pqc_dnssec_keys + [_row] }}"
+  loop: "{{ _pqc_dnssec_slurps.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('dnssec') }}"
+  vars:
+    _parsed: "{{ item.content | default('') | b64decode | pqc.ansible.dnssec_public_key(item.item) }}"
+    _stat: >-
+      {{
+        _pqc_dnssec_private_stats.results | default([])
+        | selectattr('item', 'equalto', item.item)
+        | list
+        | first
+        | default({})
+      }}
+    _private: "{{ item.item | regex_replace('\\.key$', '.private') }}"
+    _row: >-
+      {{
+        _parsed | combine({
+          'private_path': _private if (_stat.stat is defined and _stat.stat.exists) else ''
+        })
+      }}
+  when:
+    - pqc_collect_dnssec_keys | bool
+    - item.content is defined
+    - not (item.failed | default(false))
+    - _parsed.path is defined

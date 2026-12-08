@@ -100,7 +100,23 @@
         {% set sys_certs = pqc_crypto_report.system_certificates | default([]) %}
         {% set nss_certs = pqc_crypto_report.nss_certificates | default([]) %}
         {% set java_certs = pqc_crypto_report.java_certificates | default([]) %}
+        {% set extra = namespace(certs=[]) %}
+        {% for row in pqc_crypto_report.service_identities | default([]) %}
+        {%   if row.service | default('') != 'nginx' and row.certificate.path | default('') %}
+        {%     set extra.certs = extra.certs + [row.certificate] %}
+        {%   endif %}
+        {% endfor %}
+        {% for row in pqc_crypto_report.certmonger_requests | default([]) %}
+        {%   if row.certificate.path | default('') %}
+        {%     set extra.certs = extra.certs + [row.certificate] %}
+        {%   endif %}
+        {% endfor %}
+        {% for store in pqc_crypto_report.application_keystores | default([]) %}
+        {%   set extra.certs = extra.certs + (store.certificates | default([])) %}
+        {% endfor %}
+        {% set extra.certs = extra.certs + (pqc_crypto_report.ipsec_certificates | default([])) + (pqc_crypto_report.idm_certificates | default([])) + (pqc_crypto_report.directory_certificates | default([])) %}
         {% set certs_vuln = (sys_certs + nss_certs + java_certs) | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list %}
+        {% set extra_vuln = extra.certs | selectattr('risk', 'defined') | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list %}
         {% set tls_svcs = pqc_crypto_report.tls_services | default([]) %}
         {% set tls_vuln = tls_svcs | selectattr('key_exchange_risk', 'in', ['classical', 'quantum_vulnerable']) | list %}
         {% set policy = pqc_crypto_report.crypto_policy | default({}) %}
@@ -121,8 +137,8 @@
                     <div class="num {{ 'danger' if ssh_vuln | length > 0 else 'safe' }}">{{ ssh_vuln | length }} / {{ ssh_keys | length }}</div>
                     <div class="lbl">Vulnerable SSH Keys</div>
                 </div>
-                <div class="card {{ 'danger' if certs_vuln | length > 0 else 'safe' }}">
-                    <div class="num {{ 'danger' if certs_vuln | length > 0 else 'safe' }}">{{ certs_vuln | length }} / {{ (sys_certs + nss_certs + java_certs) | length }}</div>
+                <div class="card {{ 'danger' if (certs_vuln | length) + (extra_vuln | length) > 0 else 'safe' }}">
+                    <div class="num {{ 'danger' if (certs_vuln | length) + (extra_vuln | length) > 0 else 'safe' }}">{{ (certs_vuln | length) + (extra_vuln | length) }} / {{ (sys_certs + nss_certs + java_certs + extra.certs) | length }}</div>
                     <div class="lbl">Vulnerable Certificates</div>
                 </div>
                 <div class="card {{ 'danger' if tls_vuln | length > 0 else 'safe' }}">
@@ -290,6 +306,129 @@
                 </tbody>
             </table>
             {% else %}<div class="empty">No Java certificates collected</div>{% endif %}
+        </section>
+
+        <section>
+            <h2>Service Identities</h2>
+            {% set identities = pqc_crypto_report.service_identities | default([]) %}
+            {% if identities | length > 0 %}
+            <table>
+                <thead><tr><th>Service</th><th>Certificate</th><th>Key</th><th>Key Algorithm</th><th>Posture</th></tr></thead>
+                <tbody>
+                {% for row in identities %}
+                <tr>
+                    <td>{{ row.service }}</td>
+                    <td class="mono" style="font-size:0.72rem;">{{ row.certificate_path }}</td>
+                    <td class="mono" style="font-size:0.72rem;">{{ row.key_path }}</td>
+                    <td>{{ row.key.algorithm | default('unread') }} {{ row.key.bits | default('') }}</td>
+                    <td><span class="badge {{ row.key.risk | default(row.certificate.risk | default('unknown')) }}">{{ row.key.risk | default(row.certificate.risk | default('unknown')) | replace('_', ' ') }}</span></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<div class="empty">No service certificate or key paths found</div>{% endif %}
+            {% set private_keys = pqc_crypto_report.private_keys | default([]) %}
+            {% if private_keys | length > 0 %}
+            <h3 style="font-size:0.85rem; margin:16px 0 4px;">Private keys not named by a service</h3>
+            <table>
+                <thead><tr><th>Path</th><th>Algorithm</th><th>Bits</th><th>Readable</th><th>Posture</th></tr></thead>
+                <tbody>
+                {% for key in private_keys %}
+                <tr>
+                    <td class="mono" style="font-size:0.72rem;">{{ key.path }}</td>
+                    <td>{{ key.algorithm }}</td>
+                    <td>{{ key.bits }}</td>
+                    <td>{{ key.readable }}</td>
+                    <td><span class="badge {{ key.risk | default('unknown') }}">{{ key.risk | default('unknown') | replace('_', ' ') }}</span></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+        </section>
+
+        <section>
+            <h2>IPsec, IdM, and Directory Certificates</h2>
+            {% set more_certs = (pqc_crypto_report.ipsec_certificates | default([])) + (pqc_crypto_report.idm_certificates | default([])) + (pqc_crypto_report.directory_certificates | default([])) %}
+            {% if more_certs | length > 0 %}
+            <table>
+                <thead><tr><th>Path</th><th>Subject</th><th>Public Key</th><th>Size</th><th>Expires</th><th>Posture</th></tr></thead>
+                <tbody>
+                {% for cert in more_certs %}
+                <tr>
+                    <td class="mono" style="font-size:0.72rem;">{{ cert.path }}</td>
+                    <td>{{ cert.subject }}</td>
+                    <td>{{ cert.public_key_algorithm }}</td>
+                    <td>{{ cert.public_key_size }}</td>
+                    <td style="font-size:0.8rem;">{{ cert.expires }}</td>
+                    <td><span class="badge {{ cert.risk | default('unknown') }}">{{ cert.risk | default('unknown') | replace('_', ' ') }}</span></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<div class="empty">No IPsec, IdM, or directory certificates collected</div>{% endif %}
+        </section>
+
+        <section>
+            <h2>Certmonger</h2>
+            {% set requests = pqc_crypto_report.certmonger_requests | default([]) %}
+            {% if requests | length > 0 %}
+            <table>
+                <thead><tr><th>Request</th><th>CA</th><th>Subject</th><th>Certificate</th><th>Key</th><th>Expires</th></tr></thead>
+                <tbody>
+                {% for row in requests %}
+                <tr>
+                    <td class="mono">{{ row.request_id }}</td>
+                    <td>{{ row.ca }}</td>
+                    <td>{{ row.subject }}</td>
+                    <td class="mono" style="font-size:0.72rem;">{{ row.certificate_path or row.certificate_location }}</td>
+                    <td class="mono" style="font-size:0.72rem;">{{ row.key_path or row.key_location }}</td>
+                    <td>{{ row.expires }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<div class="empty">certmonger is not tracking certificates</div>{% endif %}
+        </section>
+
+        <section>
+            <h2>Application Keystores</h2>
+            {% set stores = pqc_crypto_report.application_keystores | default([]) %}
+            {% if stores | length > 0 %}
+            <table>
+                <thead><tr><th>Path</th><th>Opened</th><th>Certificates</th></tr></thead>
+                <tbody>
+                {% for store in stores %}
+                <tr>
+                    <td class="mono" style="font-size:0.72rem;">{{ store.path }}</td>
+                    <td>{{ store.readable }}</td>
+                    <td>{{ store.certificates | default([]) | length }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<div class="empty">No PKCS#12 or Java keystores found outside cacerts</div>{% endif %}
+        </section>
+
+        <section>
+            <h2>DNSSEC Public Keys</h2>
+            {% set dnssec_keys = pqc_crypto_report.dnssec_keys | default([]) %}
+            {% if dnssec_keys | length > 0 %}
+            <table>
+                <thead><tr><th>Public Key</th><th>Algorithm</th><th>Flags</th><th>Private Key</th><th>Posture</th></tr></thead>
+                <tbody>
+                {% for key in dnssec_keys %}
+                <tr>
+                    <td class="mono" style="font-size:0.72rem;">{{ key.path }}</td>
+                    <td>{{ key.algorithm }}</td>
+                    <td>{{ key.flags }}</td>
+                    <td class="mono" style="font-size:0.72rem;">{{ key.private_path }}</td>
+                    <td><span class="badge {{ key.risk | default('unknown') }}">{{ key.risk | default('unknown') | replace('_', ' ') }}</span></td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<div class="empty">No DNSSEC public keys found</div>{% endif %}
         </section>
 
         {# ── TLS Services ── #}

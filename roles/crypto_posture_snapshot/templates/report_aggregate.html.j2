@@ -93,6 +93,18 @@
         {%   set ns.vuln_ssh_keys = ns.vuln_ssh_keys + (r.ssh_host_keys | default([]) | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list | length) %}
         {%   set ns.total_certs = ns.total_certs + (r.system_certificates | default([]) | length) %}
         {%   set ns.vuln_certs = ns.vuln_certs + (r.system_certificates | default([]) | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list | length) %}
+        {%   set host_extra = namespace(certs=(r.ipsec_certificates | default([])) + (r.idm_certificates | default([])) + (r.directory_certificates | default([]))) %}
+        {%   for _row in (r.service_identities | default([])) %}
+        {%     if _row.service | default('') != 'nginx' and _row.certificate.path | default('') %}{% set host_extra.certs = host_extra.certs + [_row.certificate] %}{% endif %}
+        {%   endfor %}
+        {%   for _row in (r.certmonger_requests | default([])) %}
+        {%     if _row.certificate.path | default('') %}{% set host_extra.certs = host_extra.certs + [_row.certificate] %}{% endif %}
+        {%   endfor %}
+        {%   for _store in (r.application_keystores | default([])) %}
+        {%     set host_extra.certs = host_extra.certs + (_store.certificates | default([])) %}
+        {%   endfor %}
+        {%   set ns.total_certs = ns.total_certs + (host_extra.certs | length) %}
+        {%   set ns.vuln_certs = ns.vuln_certs + (host_extra.certs | selectattr('risk', 'defined') | selectattr('risk', 'in', ['classical', 'quantum_vulnerable']) | list | length) %}
         {%   set ns.total_tls = ns.total_tls + (r.tls_services | default([]) | length) %}
         {%   set ns.vuln_tls = ns.vuln_tls + (r.tls_services | default([]) | selectattr('key_exchange_risk', 'in', ['classical', 'quantum_vulnerable']) | list | length) %}
         {%   set ns.total_nginx = ns.total_nginx + (r.nginx_certificates | default([]) | length) %}
