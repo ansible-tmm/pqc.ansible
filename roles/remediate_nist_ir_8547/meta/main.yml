@@ -3,9 +3,10 @@ galaxy_info:
   author: Nuno Martins (@nunom11)
   description: >
     Additive NIST IR 8547 remediation. Appends the PQ crypto-policy
-    subpolicy and configures nginx TLS when nginx is installed. The sshd
-    drop-in is written only outside the Red Hat family, because RHEL takes
-    SSH key exchange from the PQ subpolicy. Classical algorithms and
+    subpolicy and restarts sshd. nginx follows that policy when
+    update-crypto-policies is installed. The sshd drop-in is written only
+    when that tool is absent. On RHEL 9.7 the PQ subpolicy does not add
+    OpenSSH ML-KEM; that starts in RHEL 9.8. Classical algorithms and
     certificates stay.
   license: MIT
   min_ansible_version: "2.16"

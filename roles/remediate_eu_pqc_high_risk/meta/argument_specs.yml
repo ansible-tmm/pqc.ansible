@@ -2,8 +2,8 @@ argument_specs:
   main:
     short_description: Additive remediation for the eu-pqc-high-risk profile
     description:
-      - Writes an sshd key-exchange drop-in only on hosts outside the Red Hat family.
-      - Sets nginx hybrid groups when nginx is installed.
+      - Writes an sshd key-exchange drop-in only when update-crypto-policies is absent.
+      - Writes nginx hybrid groups only when crypto-policies are absent and OpenSSL advertises a hybrid group.
       - Does not write firmware-update evidence and does not change signatures.
     options:
       pqc_safe_dry_run:

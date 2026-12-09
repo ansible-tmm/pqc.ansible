@@ -511,7 +511,7 @@ def _policy_decision(body):
     if not isinstance(os_release, dict):
         os_release = {}
     classical = _classical_backends(policy)
-    if crypto_policy_ready(profile, os_release):
+    if crypto_policy_ready(profile, os_release, policy.get('backends') or []):
         rows = []
         for backend in classical:
             rows.append(_manual(

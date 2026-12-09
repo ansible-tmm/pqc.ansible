@@ -106,6 +106,7 @@ from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     modern_provider_loaded,
     nginx_protocols_tls13_only,
     openssl_version_at_least,
+    os_is_rhel_family,
     platform_class,
     ssh_kex_remediation,
     weakest_posture,
@@ -519,7 +520,11 @@ def evaluate_crypto_policy(report):
     fips_enabled = policy.get('fips_enabled', False)
     local_overrides = policy.get('local_overrides', [])
 
-    has_pqc_policy = crypto_policy_ready(profile, report.get('os_release'))
+    has_pqc_policy = crypto_policy_ready(
+        profile,
+        report.get('os_release'),
+        policy.get('backends') or [],
+    )
     release_class = platform_class(report.get('os_release') or {})
 
     findings.append({
@@ -532,6 +537,7 @@ def evaluate_crypto_policy(report):
             'The active crypto-policy must enable post-quantum algorithms. '
             'On RHEL 10.1 and later, DEFAULT, LEGACY, FUTURE, and FIPS already do. '
             'On RHEL 10.0 and RHEL 9.7 and later, a PQ or TEST-PQ subpolicy is required. '
+            'A hybrid or pqc_only back-end passes even when VERSION_ID has no minor. '
             'A NO-PQ subpolicy fails on every release.'
         ),
         'check_text': 'Run: update-crypto-policies --show',
@@ -582,8 +588,15 @@ def evaluate_os_release(report):
     pretty = os_release.get('pretty_name') or os_release.get('name') or os_release.get('id') or 'unknown'
     version_id = os_release.get('version_id') or 'unknown'
     actual = f'{pretty} (VERSION_ID={version_id}, class={release_class})'
+    message = f'ID={os_release.get("id", "")} ID_LIKE={os_release.get("id_like", "")}'
     if release_class == 'unknown':
         status = 'not_checked'
+    elif release_class == 'unsupported' and not os_is_rhel_family(os_release):
+        status = 'not_checked'
+        message = (
+            'The RHEL 9.7 and RHEL 10.1 classes do not apply to this operating system. '
+            'SSH and TLS evidence are scored on their own.'
+        )
     elif release_class == 'unsupported':
         status = 'fail'
     else:
@@ -595,12 +608,13 @@ def evaluate_os_release(report):
         'high',
         'System Configuration',
         'RHEL 10.1 and later enable post-quantum cryptography in the default policy. '
-        'RHEL 10.0 and RHEL 9.7 and later can run it as a transitional configuration.',
+        'RHEL 10.0 and RHEL 9.7 and later can run it as a transitional configuration. '
+        'Other operating systems are not scored by these RHEL classes.',
         'Run: cat /etc/os-release',
         'Use RHEL 10.1 or later. RHEL 10.0 and RHEL 9.7 and later are transitional.',
         actual,
         'RHEL >= 10.1 (native) or RHEL 10.0 / RHEL >= 9.7 (transitional)',
-        f'ID={os_release.get("id", "")} ID_LIKE={os_release.get("id_like", "")}',
+        message,
         'upgrade_os',
         False,
         'high',

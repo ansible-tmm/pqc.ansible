@@ -5,7 +5,9 @@ authority: >-
   as a hybrid with a classical mechanism. Classical key agreement alone
   is deprecated after 2030, when protection requirements are very high,
   and disallowed after 2031. Classical signatures are disallowed after 2035.
-  A pure post-quantum suite does not pass the hybrid test.
+  A pure post-quantum suite does not pass the key-agreement hybrid test.
+  Hybrid and pure post-quantum signatures pass. Classical signatures remain
+  the gap that the 2036 milestone disallows.
 scope:
   groups:
     - all
@@ -45,7 +47,7 @@ controls:
       primitive:
         - signature
     satisfied_when:
-      hybrid: true
+      pqc_algorithm: true
     if_unsatisfied:
       now: acceptable
       signatures: disallowed

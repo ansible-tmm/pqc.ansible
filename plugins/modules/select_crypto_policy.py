@@ -11,7 +11,9 @@ description:
   - Selects the crypto-policy string to apply on one host.
   - Appends the first installed module in module_order. The shipped order is PQ, then TEST-PQ.
   - Keeps existing subpolicies other than NO-PQ, NO-PQC, and a post-quantum module that is being replaced.
-  - Skips when FIPS is enabled, no PQ or TEST-PQ module is installed, or the active policy already enables post-quantum algorithms.
+  - On RHEL 10.1 and later, removes NO-PQ from DEFAULT, LEGACY, FUTURE, or FIPS without requiring PQ.pmod.
+  - Skips when FIPS is enabled unless allow_fips is true. The FIPS opt-in appends PQ and is not a FIPS 140 validation claim.
+  - Skips when no PQ or TEST-PQ module is installed, or the active policy already enables post-quantum algorithms.
 version_added: "1.0.0"
 options:
   profile:
@@ -36,6 +38,12 @@ options:
     description: Whether FIPS mode is enabled on the host.
     type: bool
     required: true
+  allow_fips:
+    description:
+      - Apply FIPS:PQ when PQ.pmod is installed.
+      - Leave this false unless the change has been reviewed. It is not a FIPS 140 validation claim.
+    type: bool
+    required: true
 author:
   - Nuno Martins (@nunom11)
 '''
@@ -54,6 +62,7 @@ EXAMPLES = r'''
       - PQ
       - TEST-PQ
     fips_enabled: false
+    allow_fips: false
   register: pqc_policy_choice
 '''
 
@@ -91,6 +100,7 @@ def main():
             available_modules=dict(type='list', elements='str', required=True),
             module_order=dict(type='list', elements='str', required=True),
             fips_enabled=dict(type='bool', required=True),
+            allow_fips=dict(type='bool', required=True),
         ),
         supports_check_mode=True,
     )
@@ -100,6 +110,7 @@ def main():
         module.params['available_modules'],
         module.params['fips_enabled'],
         module.params['module_order'],
+        module.params['allow_fips'],
     )
     module.exit_json(changed=False, **choice)
 

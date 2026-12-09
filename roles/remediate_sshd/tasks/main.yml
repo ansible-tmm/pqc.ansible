@@ -10,33 +10,88 @@
   tags:
     - always
 
-- name: Leave SSH key exchange to the PQ subpolicy on Red Hat family hosts
-  when: ansible_facts.os_family == 'RedHat'
+- name: Detect update-crypto-policies
+  ansible.builtin.stat:
+    path: /usr/bin/update-crypto-policies
+  register: _sshd_crypto_policy_tool
+  tags:
+    - always
+
+- name: Detect the PQ crypto-policy module
+  ansible.builtin.stat:
+    path: /usr/share/crypto-policies/policies/modules/PQ.pmod
+  register: _sshd_pq_module
+  when: _sshd_crypto_policy_tool.stat.exists | default(false)
+  tags:
+    - always
+
+- name: Leave SSH key exchange to crypto-policies when the tool is installed
+  when: _sshd_crypto_policy_tool.stat.exists | default(false)
   tags:
     - always
   block:
-    - name: Record that this operating system does not get an sshd drop-in
+    - name: Record that crypto-policies own SSH key exchange
       ansible.builtin.set_fact:
         _sshd_pqc_skipped: true
-        _sshd_skip_reason: >-
-          {{ ansible_facts.distribution | default(ansible_facts.os_family) }}
-          takes SSH key exchange from the system crypto-policy.
-          remediate_sshd does not write a KexAlgorithms drop-in.
-          On this operating system the PQ subpolicy is the SSH control.
+        _sshd_skip_reason: "{{ _reason }}"
+      vars:
+        _rhel97: >-
+          {{
+            (ansible_facts.distribution_major_version | default('0') | int) == 9
+            and ((ansible_facts.distribution_version | default('0') | string) is version('9.7', '>='))
+            and ((ansible_facts.distribution_version | default('0') | string) is version('9.8', '<'))
+          }}
+        _native: >-
+          {{
+            (ansible_facts.distribution_major_version | default('0') | int) > 10
+            or (
+              (ansible_facts.distribution_major_version | default('0') | int) == 10
+              and ((ansible_facts.distribution_version | default('0') | string) is version('10.1', '>='))
+            )
+          }}
+        _subpolicy_ssh: >-
+          {{
+            (
+              (ansible_facts.distribution_major_version | default('0') | int) == 9
+              and ((ansible_facts.distribution_version | default('0') | string) is version('9.8', '>='))
+            )
+            or (
+              (ansible_facts.distribution_major_version | default('0') | int) == 10
+              and ((ansible_facts.distribution_version | default('0') | string) is version('10.1', '<'))
+            )
+          }}
+        _reason: >-
+          {{
+            'On RHEL 9.7 the PQ subpolicy enables hybrid TLS groups and does not add OpenSSH ML-KEM. OpenSSH ML-KEM via the subpolicy starts in RHEL 9.8. remediate_sshd does not write a KexAlgorithms drop-in.'
+            if (_rhel97 | bool)
+            else (
+              'RHEL 10.1 and later include OpenSSH ML-KEM in the predefined crypto-policies. remediate_sshd does not write a KexAlgorithms drop-in.'
+              if (_native | bool)
+              else (
+                'Append the PQ subpolicy. On RHEL 9.8 and later that subpolicy adds the OpenSSH key exchange mlkem768x25519-sha256. remediate_sshd does not write a KexAlgorithms drop-in.'
+                if (_subpolicy_ssh | bool)
+                else (
+                  'update-crypto-policies is installed and no PQ module is installed. remediate_sshd does not write a KexAlgorithms drop-in. SSH key exchange stays manual.'
+                  if not (_sshd_pq_module.stat.exists | default(false))
+                  else 'update-crypto-policies is installed. remediate_sshd does not write a KexAlgorithms drop-in. Use remediate_crypto_policy to append the PQ subpolicy.'
+                )
+              )
+            )
+          }}
 
     - name: Explain why SSH was not changed
       ansible.builtin.debug:
         msg: "{{ _sshd_skip_reason }}"
 
 - name: Assess current SSH configuration
-  when: ansible_facts.os_family != 'RedHat'
+  when: not (_sshd_crypto_policy_tool.stat.exists | default(false))
   ansible.builtin.import_tasks: assess.yml
   tags:
     - remediate_sshd_assess
 
 - name: Apply post-quantum SSH configuration
   when:
-    - ansible_facts.os_family != 'RedHat'
+    - not (_sshd_crypto_policy_tool.stat.exists | default(false))
     - not (remediate_sshd_dry_run | bool)
   ansible.builtin.import_tasks: configure.yml
   tags:
@@ -44,7 +99,7 @@
 
 - name: Regenerate SSH host keys
   when:
-    - ansible_facts.os_family != 'RedHat'
+    - not (_sshd_crypto_policy_tool.stat.exists | default(false))
     - remediate_sshd_regenerate_host_keys
     - not (remediate_sshd_dry_run | bool)
   ansible.builtin.import_tasks: host_keys.yml

@@ -53,7 +53,15 @@ argument_specs:
       pqc_java_cacerts:
         type: str
         default: /etc/pki/java/cacerts
-        description: Path to the Java trust store.
+        description: First Java trust store path. The RHEL store is the default.
+      pqc_java_cacerts_extra:
+        type: list
+        elements: str
+        default:
+          - /etc/ssl/certs/java/cacerts
+        description: >-
+          Additional Java trust store paths. The Debian and Ubuntu store is
+          included. The first path that exists is read.
       pqc_java_storepass:
         type: str
         default: changeit

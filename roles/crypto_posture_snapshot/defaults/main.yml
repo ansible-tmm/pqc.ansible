@@ -21,6 +21,8 @@ pqc_collect_crypto_policy: true
 
 pqc_nss_db: sql:/etc/pki/nssdb
 pqc_java_cacerts: /etc/pki/java/cacerts
+pqc_java_cacerts_extra:
+  - /etc/ssl/certs/java/cacerts
 pqc_java_storepass: changeit
 
 pqc_crypto_policy_backends:

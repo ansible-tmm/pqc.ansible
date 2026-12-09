@@ -280,8 +280,11 @@ def qualify(profile, cff, cbom, as_of, groups):
     """Return the profile decision for one host.
 
     ``as_of`` is a date. ``groups`` is the host's inventory groups.
-    ``allow_now`` is true when no control is disallowed or unchecked.
-    A deprecated control does not clear ``allow_now``.
+    ``allow_now`` is true when no control is disallowed. Missing evidence
+    stays not_checked. It denies the host only when the milestone status
+    for that gap is disallowed. An acceptable or deprecated milestone
+    leaves the gap visible and does not deny the host. A deprecated
+    control does not clear ``allow_now``.
     """
     if not isinstance(cff, dict) or not isinstance(cbom, dict):
         raise ProfileError('cff and cbom must be mappings')
@@ -352,9 +355,12 @@ def qualify(profile, cff, cbom, as_of, groups):
         for result in results if result['status'] == 'not_checked'
     ]
     decision['expiring'] = _expiring(results, controls_by_id, profile['milestones'], current)
+    unchecked_status = _unchecked_gap_status(
+        results, controls_by_id, profile['milestones'], current['id'],
+    )
     if not decision['allow_now']:
         decision['verdict'] = 'deny'
-    elif decision['deprecated']:
+    elif decision['deprecated'] or unchecked_status == 'deprecated':
         decision['verdict'] = 'deprecated'
     else:
         decision['verdict'] = 'allow'
@@ -610,11 +616,25 @@ def _gapped(control, milestones, current, matched, gaps):
 
 
 def _status_on(result, control, milestones, milestone_id):
-    if result['status'] == 'not_checked':
-        return 'not_checked'
     if result['status'] == 'pass':
         return 'pass'
+    if result['status'] == 'not_checked':
+        gap = status_at(control, milestones, milestone_id)
+        if gap == 'disallowed':
+            return 'not_checked'
+        return gap
     return status_at(control, milestones, milestone_id)
+
+
+def _unchecked_gap_status(results, controls_by_id, milestones, milestone_id):
+    """Return deprecated when missing evidence is deprecated at this milestone."""
+    for result in results:
+        if result['status'] != 'not_checked':
+            continue
+        gap = status_at(controls_by_id[result['id']], milestones, milestone_id)
+        if gap == 'deprecated':
+            return 'deprecated'
+    return ''
 
 
 def _milestone_allows(results, controls_by_id, milestones, milestone_id):

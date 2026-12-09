@@ -3,8 +3,9 @@ galaxy_info:
   author: Nuno Martins (@nunom11)
   description: >
     Additive EU high-risk remediation. Writes a hybrid SSH key-exchange
-    drop-in on non-Red Hat systems and hybrid nginx groups. Firmware updates
-    and signatures stay manual. On RHEL, SSH key exchange stays with the PQ subpolicy.
+    drop-in only when update-crypto-policies is absent, and nginx groups
+    only when that tool is absent and OpenSSL advertises a hybrid group.
+    Firmware updates and signatures stay manual.
   license: MIT
   min_ansible_version: "2.16"
   platforms:

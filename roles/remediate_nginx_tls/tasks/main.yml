@@ -30,3 +30,4 @@
     pqc_remediation_nginx:
       state: "{{ 'skipped' if (_nginx_result_skipped | bool) else ('dry_run' if (remediate_nginx_dry_run | bool) else 'applied') }}"
       snippet_written: "{{ not (_nginx_result_skipped | bool) and not (remediate_nginx_dry_run | bool) }}"
+      skip_reason: "{{ _nginx_skip_reason | default('') }}"

@@ -758,6 +758,7 @@ class TestNextCryptoPolicy:
             ['PQ', 'PQC'],
             False,
             self._order,
+            False,
         )
         assert choice['action'] == 'apply'
         assert choice['target'] == 'DEFAULT:OSPP:PQ'
@@ -773,6 +774,7 @@ class TestNextCryptoPolicy:
             ['PQ'],
             False,
             self._order,
+            False,
         )
         assert choice['action'] == 'skip'
 
@@ -781,13 +783,228 @@ class TestNextCryptoPolicy:
             next_crypto_policy,
         )
         fips = next_crypto_policy(
-            'DEFAULT', {'id': 'rhel', 'version_id': '9.7'}, ['PQ'], True, self._order,
+            'DEFAULT', {'id': 'rhel', 'version_id': '9.7'}, ['PQ'], True, self._order, False,
         )
         missing = next_crypto_policy(
-            'DEFAULT:OSPP', {'id': 'rhel', 'version_id': '9.7'}, [], False, self._order,
+            'DEFAULT:OSPP', {'id': 'rhel', 'version_id': '9.7'}, [], False, self._order, False,
         )
         assert fips['action'] == 'skip'
         assert 'FIPS' in fips['skip_reason']
+        assert 'validation claim' in fips['skip_reason']
         assert missing['action'] == 'skip'
         assert 'is installed' in missing['skip_reason']
+
+    def test_native_no_pq_is_removed_without_a_module(self):
+        from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
+            next_crypto_policy,
+        )
+        choice = next_crypto_policy(
+            'DEFAULT:NO-PQ',
+            {'present': True, 'id': 'rhel', 'version_id': '10.1'},
+            [],
+            False,
+            self._order,
+            False,
+        )
+        assert choice['action'] == 'apply'
+        assert choice['target'] == 'DEFAULT'
+        assert choice['module'] == ''
+
+    def test_native_fips_policy_is_already_ready(self):
+        from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
+            next_crypto_policy,
+        )
+        choice = next_crypto_policy(
+            'FIPS',
+            {'present': True, 'id': 'rhel', 'version_id': '10.1'},
+            [],
+            True,
+            self._order,
+            False,
+        )
+        assert choice['action'] == 'skip'
+        assert 'already enables' in choice['skip_reason']
+
+    def test_fips_opt_in_appends_pq_only(self):
+        from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
+            next_crypto_policy,
+        )
+        applied = next_crypto_policy(
+            'FIPS',
+            {'present': True, 'id': 'rhel', 'version_id': '9.7'},
+            ['PQ', 'TEST-PQ'],
+            True,
+            self._order,
+            True,
+        )
+        preview_only = next_crypto_policy(
+            'FIPS',
+            {'present': True, 'id': 'rhel', 'version_id': '9.7'},
+            ['TEST-PQ'],
+            True,
+            self._order,
+            True,
+        )
+        assert applied['action'] == 'apply'
+        assert applied['target'] == 'FIPS:PQ'
+        assert preview_only['action'] == 'skip'
+        assert 'PQ.pmod' in preview_only['skip_reason']
+
+    def test_rhel_9_7_ssh_text_differs_from_9_8(self):
+        from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
+            ssh_kex_remediation,
+        )
+        role_97, text_97 = ssh_kex_remediation(
+            {'present': True, 'id': 'rhel', 'version_id': '9.7'},
+        )
+        role_98, text_98 = ssh_kex_remediation(
+            {'present': True, 'id': 'rhel', 'version_id': '9.8'},
+        )
+        assert role_97 == 'remediate_crypto_policy'
+        assert 'does not add OpenSSH ML-KEM' in text_97
+        assert role_98 == 'remediate_crypto_policy'
+        assert 'mlkem768x25519-sha256' in text_98
+
+    def test_stream_backend_passes_without_a_minor_version(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['os_release'] = {
+            'present': True,
+            'id': 'centos',
+            'version_id': '9',
+            'pretty_name': 'CentOS Stream 9',
+        }
+        report['crypto_policy'] = {
+            'profile': 'DEFAULT',
+            'fips_enabled': False,
+            'fips_output': '',
+            'local_overrides': [],
+            'backends': [{'name': 'openssl', 'present': True, 'posture': 'hybrid'}],
+        }
+        result = _run_module(report)
+        policy = [f for f in result['findings'] if f['rule_id'] == 'pqc_crypto_policy_profile']
+        assert policy[0]['status'] == 'pass'
+
+    def test_no_pq_fails_even_when_a_backend_is_hybrid(self):
+        report = dict(CRYPTO_REPORT_PQC_READY)
+        report['crypto_policy'] = {
+            'profile': 'DEFAULT:NO-PQ',
+            'fips_enabled': False,
+            'fips_output': '',
+            'local_overrides': [],
+            'backends': [{'name': 'openssl', 'present': True, 'posture': 'hybrid'}],
+        }
+        result = _run_module(report)
+        policy = [f for f in result['findings'] if f['rule_id'] == 'pqc_crypto_policy_profile']
+        assert policy[0]['status'] == 'fail'
+
+    def test_ubuntu_os_class_is_not_checked(self):
+        report = dict(CRYPTO_REPORT_VULNERABLE)
+        report['os_release'] = {
+            'present': True,
+            'id': 'ubuntu',
+            'id_like': 'debian',
+            'version_id': '26.04',
+            'pretty_name': 'Ubuntu 26.04',
+        }
+        result = _run_module(report)
+        os_finding = [f for f in result['findings'] if f['rule_id'] == 'pqc_os_release']
+        assert os_finding[0]['status'] == 'not_checked'
+        assert 'do not apply' in os_finding[0]['evidence']['message']
+
+
+class TestProfileVerdicts:
+    """Missing evidence follows the milestone, and NIST names are ML-KEM, ML-DSA, or SLH-DSA."""
+
+    def _qualify(self, profile_id, components, day, groups):
+        from datetime import date
+        from ansible_collections.pqc.ansible.plugins.module_utils.pqc_profiles import (
+            collection_root,
+            load_profile,
+            qualify,
+            resolve_profile_path,
+        )
+        profile = load_profile(resolve_profile_path(profile_id, collection_root()))
+        cbom = {
+            'metadata': {
+                'timestamp': '2026-12-09T00:00:00Z',
+                'component': {'name': 'host'},
+            },
+            'components': components,
+        }
+        return qualify(profile, {}, cbom, date.fromisoformat(day), groups)
+
+    def _algorithm(self, name, primitive):
+        return {
+            'name': name,
+            'bom-ref': 'algo-' + name,
+            'cryptoProperties': {
+                'assetType': 'algorithm',
+                'algorithmProperties': {'primitive': primitive},
+            },
+        }
+
+    def test_cnsa_missing_evidence_does_not_deny_in_2026(self):
+        decision = self._qualify(
+            'cnsa-2.0',
+            [self._algorithm('X25519', 'key-agree')],
+            '2026-12-09',
+            ['all'],
+        )
+        assert decision['not_checked']
+        assert decision['verdict'] == 'allow'
+
+    def test_cnsa_missing_evidence_denies_when_disallowed(self):
+        decision = self._qualify(
+            'cnsa-2.0',
+            [self._algorithm('X25519', 'key-agree')],
+            '2032-01-01',
+            ['all'],
+        )
+        assert decision['verdict'] == 'deny'
+
+    def test_nist_accepts_mlkem_hybrid_and_not_sntrup(self):
+        hybrid = self._qualify(
+            'nist-ir-8547',
+            [self._algorithm('X25519MLKEM768', 'kem')],
+            '2026-12-09',
+            ['all'],
+        )
+        sntrup = self._qualify(
+            'nist-ir-8547',
+            [self._algorithm('sntrup761x25519-sha512@openssh.com', 'kem')],
+            '2026-12-09',
+            ['all'],
+        )
+        hybrid_control = [item for item in hybrid['controls'] if item['id'] == 'public-key-algorithms'][0]
+        sntrup_control = [item for item in sntrup['controls'] if item['id'] == 'public-key-algorithms'][0]
+        assert hybrid_control['status'] == 'pass'
+        assert sntrup_control['status'] == 'acceptable'
+
+    def test_eu_pure_pqc_passes_and_bsi_key_agreement_stays_hybrid(self):
+        eu = self._qualify(
+            'eu-pqc-high-risk',
+            [
+                self._algorithm('ML-KEM-768', 'kem'),
+                self._algorithm('ML-DSA-87', 'signature'),
+            ],
+            '2026-12-09',
+            ['finance'],
+        )
+        bsi = self._qualify(
+            'bsi-tr-02102-1',
+            [
+                self._algorithm('ML-KEM-768', 'kem'),
+                self._algorithm('ML-DSA-87', 'signature'),
+            ],
+            '2026-12-09',
+            ['all'],
+        )
+        eu_kex = [item for item in eu['controls'] if item['id'] == 'hybrid-key-agreement'][0]
+        eu_sig = [item for item in eu['controls'] if item['id'] == 'hybrid-signatures'][0]
+        bsi_kex = [item for item in bsi['controls'] if item['id'] == 'hybrid-key-agreement'][0]
+        bsi_sig = [item for item in bsi['controls'] if item['id'] == 'hybrid-signatures'][0]
+        assert eu_kex['status'] == 'pass'
+        assert eu_sig['status'] == 'pass'
+        assert bsi_kex['status'] == 'acceptable'
+        assert bsi_sig['status'] == 'pass'
 

@@ -57,7 +57,7 @@ The `crypto_posture_snapshot` role scans targets without making changes:
 | OpenSSL runtime | Version, TLS 1.3 groups, `openssl list -kem-algorithms`, `openssl list -providers` |
 | System certificates | Public key algorithm, size, and expiry under `/etc/pki/tls/certs`, `/etc/pki/ca-trust/source/anchors`, and `/etc/ssl/certs` |
 | NSS trust store | `certutil -L -d sql:/etc/pki/nssdb` (override with `pqc_nss_db`) |
-| Java trust store | `keytool -list` on `/etc/pki/java/cacerts`. The default store password is `changeit` and the task output is not logged |
+| Java trust store | `keytool -list` on the first store that exists: `/etc/pki/java/cacerts`, then `/etc/ssl/certs/java/cacerts`. The default store password is `changeit` and the task output is not logged |
 | nginx certificates | SSL cert chain algorithms |
 | Web TLS protocols | nginx `ssl_protocols` and Apache `SSLProtocol` must be TLS 1.3 only |
 | TLS services | Listeners on 443, 8443, 636, 993, and 995. Records the negotiated group, cipher, and a forced TLS 1.3 handshake |
@@ -66,7 +66,7 @@ The `crypto_posture_snapshot` role scans targets without making changes:
 | RHEL crypto-policy | Active policy name, FIPS mode, and the OpenSSL, OpenSSH, GnuTLS, NSS, and Java files in `/etc/crypto-policies/back-ends/`. A missing `openssh.config` falls back to `opensshserver.config` |
 | Packages | OpenSSL versions, `dnf-plugin-multisig`, `pqrpm`, and RPMv6 signature support |
 
-Each algorithm is labeled `hybrid` (for example `X25519MLKEM768`), `pqc_only` (for example `ML-KEM-768`), or `classical`. A back-end or key exchange that is only classical fails even when the crypto-policy name passes. Set `pqc_collect_nss_certs` or `pqc_collect_java_certs` to `false` to skip a trust store.
+Each algorithm is labeled `hybrid` (for example `X25519MLKEM768`), `pqc_only` (for example `ML-KEM-768`), or `classical`. A back-end posture of `hybrid` or `pqc_only` passes even when `VERSION_ID` has no minor. `NO-PQ` fails on every release. A non-Red Hat operating system is `not_checked` for the RHEL 9.7 and 10.1 classes; its SSH and TLS evidence are still scored. Set `pqc_collect_nss_certs` or `pqc_collect_java_certs` to `false` to skip a trust store.
 
 The `crypto_posture_snapshot_windows` role scans Windows hosts over WinRM,
 without making changes:
@@ -139,14 +139,14 @@ Each profile has a scope, milestones, and controls. Scope uses inventory groups.
 
 | Profile | Applies when the host is in | What it checks |
 |---------|------------------------------|----------------|
-| `nist-ir-8547` | every host | Every public-key algorithm is post-quantum. A miss is `acceptable` until 2031 and disallowed from 2036 |
+| `nist-ir-8547` | every host | Every public-key algorithm is ML-KEM, ML-DSA, or SLH-DSA, including hybrids such as `X25519MLKEM768`. `sntrup` does not pass. A miss is `acceptable` until 2031 and disallowed from 2036 |
 | `nist-ir-8547-high-impact` | `high-impact` or `hva` | The same public-key rule, plus TLS 1.3 |
-| `bsi-tr-02102-1` | every host | Key agreement and signatures are hybrid. A pure post-quantum suite fails |
-| `eu-pqc-high-risk` | `finance` or `critical-infrastructure` | Hybrid key agreement and signatures, plus firmware-update evidence |
-| `cnsa-2.0` | every host | ML-KEM-1024 for key establishment, ML-DSA-87 or LMS or XMSS signatures, AES-256, SHA-384 or SHA-512, plus firmware-signing and FIPS 140 evidence. ML-KEM-768 fails. A miss is `acceptable` until 2027-01-01 |
+| `bsi-tr-02102-1` | every host | Key agreement is hybrid. A pure post-quantum key agreement fails. Signatures pass for a hybrid or pure post-quantum name. Classical signatures are disallowed from 2036 |
+| `eu-pqc-high-risk` | `finance` or `critical-infrastructure` | Key agreement and signatures pass for a hybrid or pure post-quantum name. A classical-only name is the gap. Firmware-update evidence is also required |
+| `cnsa-2.0` | every host | ML-KEM-1024 for key establishment, ML-DSA-87 or LMS or XMSS signatures, AES-256, SHA-384 or SHA-512, plus firmware-signing and FIPS 140 evidence. ML-KEM-768 fails. A miss, including missing evidence, follows the milestone: acceptable now, and disallowed when that milestone says so |
 | `pci-dss-12.3.3` | `cardholder` or `pci` | The CBOM exists, TLS cipher suites are recorded, and the CBOM is under 365 days old. Algorithms are out of scope |
 
-The host `verdict` is `allow`, `deprecated`, `deny`, or `not_applicable`. `allow` means nothing is disallowed and nothing was left unchecked. A control can still be `acceptable`: that is a gap the current milestone permits, and its HTML badge is blue. `deny` is a disallowed control or a control the CBOM could not answer. `deprecated` is the middle state. The report shows the verdict beside the current milestone id.
+The host `verdict` is `allow`, `deprecated`, `deny`, or `not_applicable`. `allow` means nothing is disallowed. A control can still be `acceptable`: that is a gap the current milestone permits, and its HTML badge is blue. Missing evidence stays visible as `not_checked`. It denies the host when the current milestone disallows that gap, and it leaves the verdict at `allow` while the milestone calls the gap acceptable. `deny` is a disallowed control. `deprecated` is the middle state. The report shows the verdict beside the current milestone id.
 
 `playbooks/qualify_profile.yml` compares an existing CBOM with one profile. Use it when the scan already wrote `*.cbom.json` files. Scoped profiles use the host's inventory groups. `qualify_profile.yml` reads those groups from `pqc_profile_groups`.
 
@@ -167,20 +167,20 @@ PQC remediation changes three controls. It does not issue post-quantum certifica
 
 | Role | Action | Vault Required |
 |------|--------|---------------|
-| `remediate_crypto_policy` | Appends the `PQ` subpolicy (`DEFAULT:PQ`) when `PQ.pmod` is installed. `TEST-PQ` is the older preview module | No |
-| `remediate_nginx_tls` | Sets nginx TLS protocols and key-exchange groups that OpenSSL advertises | No |
-| `remediate_sshd` | On non-Red Hat systems, prepends a post-quantum key exchange to the effective `sshd -T` list. On RHEL, that key exchange comes from the `PQ` subpolicy | No |
+| `remediate_crypto_policy` | Appends the `PQ` subpolicy when `PQ.pmod` is installed. On RHEL 10.1 and later, removes `NO-PQ` from `DEFAULT`, `LEGACY`, `FUTURE`, or `FIPS` without that module. FIPS hosts are skipped unless `remediate_crypto_allow_fips` is true. Restarts `sshd` only. Other long-running services still need a restart | No |
+| `remediate_nginx_tls` | Writes nothing when `update-crypto-policies` is installed. Otherwise writes a curve list only when OpenSSL advertises a hybrid group. `ssl_protocols` is written only when `remediate_nginx_force_tls13` is true | No |
+| `remediate_sshd` | Writes `/etc/ssh/sshd_config.d/10-pqc-kex.conf` only when `update-crypto-policies` is absent. On RHEL 9.7 the `PQ` subpolicy does not add OpenSSH ML-KEM. That starts in RHEL 9.8. RHEL 10.1 already includes it | No |
 
 `remediate_certificates` and `vault_issue_cert` issue classical certificates to explicit paths. They are not part of `playbooks/remediate.yml` and do not change the PQC score.
 
-`playbooks/remediate_framework.yml` runs one safe role for a profile. NIST profiles append the `PQ` subpolicy. On RHEL that subpolicy sets SSH key exchange. `remediate_sshd` writes a key-exchange drop-in only on operating systems that do not use RHEL crypto-policies. nginx TLS 1.3 groups are set where the profile allows them. Classical algorithms stay. `cnsa-2.0` and `pci-dss-12.3.3` do not change the host.
+`playbooks/remediate_framework.yml` runs one safe role for a profile. NIST profiles append the `PQ` subpolicy and restart `sshd`. On RHEL 9.7 that subpolicy enables hybrid TLS and does not add OpenSSH ML-KEM; RHEL 9.8 is where the subpolicy adds `mlkem768x25519-sha256`, and RHEL 10.1 already includes it. `remediate_sshd` writes a key-exchange drop-in only when `update-crypto-policies` is absent. nginx is left to the crypto-policy on those hosts. Elsewhere, nginx groups are written only when a hybrid group is advertised, and only the high-impact role also sets TLS 1.3. Classical algorithms stay. `cnsa-2.0` and `pci-dss-12.3.3` do not change the host. A policy change does not reboot the host.
 
 | Profile | Role | What it changes |
 |---------|------|-----------------|
-| `nist-ir-8547` | `remediate_nist_ir_8547` | `:PQ` subpolicy, sshd drop-in on non-Red Hat systems, nginx TLS 1.3 groups |
-| `nist-ir-8547-high-impact` | `remediate_nist_ir_8547_high_impact` | Same, with nginx held to TLS 1.3 |
-| `bsi-tr-02102-1` | `remediate_bsi_tr_02102_1` | sshd drop-in on non-Red Hat systems, and nginx groups |
-| `eu-pqc-high-risk` | `remediate_eu_pqc_high_risk` | sshd drop-in on non-Red Hat systems, and nginx groups |
+| `nist-ir-8547` | `remediate_nist_ir_8547` | `:PQ` subpolicy and an `sshd` restart. Drop-in and nginx groups only when crypto-policies are absent |
+| `nist-ir-8547-high-impact` | `remediate_nist_ir_8547_high_impact` | Same, and nginx is held to TLS 1.3 only on hosts without crypto-policies |
+| `bsi-tr-02102-1` | `remediate_bsi_tr_02102_1` | sshd drop-in and nginx groups only when crypto-policies are absent |
+| `eu-pqc-high-risk` | `remediate_eu_pqc_high_risk` | sshd drop-in and nginx groups only when crypto-policies are absent |
 | `cnsa-2.0` | `remediate_cnsa_2_0` | Nothing. The gap stays manual |
 | `pci-dss-12.3.3` | `remediate_pci_dss_12_3_3` | Nothing. The discover scan is the inventory |
 
@@ -284,9 +284,9 @@ ansible-playbook pqc.ansible.remediate_from_cbom \
 
 Evaluates the CBOM with OPA when the `opa` binary (or an OPA server) is available, falls back to the built-in rules otherwise, and applies the automatable portion of the plan.
 
-### 5. Remediate SSH on non-Red Hat systems (no Vault needed)
+### 5. Remediate SSH where crypto-policies are absent (no Vault needed)
 
-`remediate_sshd` writes an sshd drop-in. It does not write that drop-in on RHEL, CentOS, Fedora, or the other systems that take SSH key exchange from crypto-policies. On those hosts, append the `PQ` subpolicy with `remediate_crypto_policy`.
+`remediate_sshd` writes `/etc/ssh/sshd_config.d/10-pqc-kex.conf` when `update-crypto-policies` is not installed. When that tool is installed, including SUSE and Amazon Linux, the role writes nothing. On RHEL 9.7, `remediate_crypto_policy` enables hybrid TLS and does not add OpenSSH ML-KEM. That SSH key exchange starts with the `PQ` subpolicy in RHEL 9.8. RHEL 10.1 already includes it. Set `remediate_crypto_allow_fips=true` only after a reviewed `FIPS:PQ` change. That opt-in is not a FIPS 140 validation claim.
 
 ```yaml
 - name: SSH post-quantum hardening
@@ -305,7 +305,7 @@ ansible-playbook pqc.ansible.remediate \
   -e remediate_sshd_dry_run=true
 ```
 
-Drop the dry-run variables to apply the `PQ` subpolicy, nginx TLS groups, and, on non-Red Hat systems, the SSH key exchange.
+Drop the dry-run variables to apply the `PQ` subpolicy and restart `sshd`. nginx groups and the SSH drop-in are written only when `update-crypto-policies` is absent.
 
 ### 7. Classical certificate from Vault
 
@@ -339,14 +339,14 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | `vault_pki_setup` | Root + Intermediate CA hierarchy on Vault |
 | `vault_issue_cert` | Issue certificates from Vault PKI |
 | `remediate_certificates` | Report classical certificates; replace only an explicit target list |
-| `remediate_crypto_policy` | Append the `PQ` crypto-policy subpolicy |
-| `remediate_nginx_tls` | nginx TLS protocols and key-exchange groups |
-| `remediate_sshd` | Prepend a post-quantum key exchange on non-Red Hat systems |
+| `remediate_crypto_policy` | Append the `PQ` subpolicy, or remove `NO-PQ` on RHEL 10.1 and later. Restarts `sshd` only |
+| `remediate_nginx_tls` | nginx hybrid groups only when crypto-policies are absent and OpenSSL advertises one |
+| `remediate_sshd` | Prepend a post-quantum key exchange only when `update-crypto-policies` is absent |
 | `remediate_from_plan` | Apply the CBOM remediation plan from `ingest_cbom`; automatable entries run, manual entries are reported |
 | `remediate_nist_ir_8547` | Additive NIST IR 8547 remediation. Classical algorithms and certificates stay |
-| `remediate_nist_ir_8547_high_impact` | Additive high-impact remediation. nginx is held to TLS 1.3 |
-| `remediate_bsi_tr_02102_1` | sshd drop-in on non-Red Hat systems, and nginx groups. No post-quantum-only policy |
-| `remediate_eu_pqc_high_risk` | sshd drop-in on non-Red Hat systems, and nginx groups. Firmware and signatures stay manual |
+| `remediate_nist_ir_8547_high_impact` | Additive high-impact remediation. nginx is held to TLS 1.3 only on hosts without crypto-policies |
+| `remediate_bsi_tr_02102_1` | sshd drop-in and nginx groups only when crypto-policies are absent. No post-quantum-only policy |
+| `remediate_eu_pqc_high_risk` | sshd drop-in and nginx groups only when crypto-policies are absent. Firmware and signatures stay manual |
 | `remediate_cnsa_2_0` | Records the CNSA 2.0 gap. Does not change the host |
 | `remediate_pci_dss_12_3_3` | Records that the discover scan is the PCI inventory. Does not change the host |
 | `report_scanned_assets` | Write a per-host JSON review of scanned assets. Does not change the host |

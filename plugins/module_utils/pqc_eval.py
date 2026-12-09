@@ -230,6 +230,15 @@ def os_identity_tokens(os_release):
     return tokens
 
 
+def os_is_rhel_family(os_release):
+    """Return True when os-release ID or ID_LIKE is a Red Hat family name."""
+    if not isinstance(os_release, dict) or not os_release:
+        return False
+    if os_release.get('present') is False:
+        return False
+    return any(token in _RHEL_FAMILY_IDS for token in os_identity_tokens(os_release))
+
+
 def platform_class(os_release):
     """Classify a Red Hat family release for PQC support.
 
@@ -245,7 +254,7 @@ def platform_class(os_release):
     tokens = os_identity_tokens(os_release)
     if not tokens:
         return 'unknown'
-    if not any(token in _RHEL_FAMILY_IDS for token in tokens):
+    if not os_is_rhel_family(os_release):
         return 'unsupported'
     parsed = parse_os_version(os_release.get('version_id', ''))
     if parsed is None:
@@ -263,7 +272,7 @@ def crypto_policy_owns_ssh(os_release):
 
     RHEL, Fedora, and the rebuilds that ship crypto-policies take SSH key
     exchange from the PQ subpolicy. remediate_sshd writes a drop-in only
-    when this is false.
+    when update-crypto-policies is absent.
     """
     if not isinstance(os_release, dict) or not os_release:
         return False
@@ -273,33 +282,96 @@ def crypto_policy_owns_ssh(os_release):
     return any(token in _CRYPTO_POLICY_OS_IDS for token in tokens)
 
 
+def openssh_mlkem_policy(os_release):
+    """Return how a Red Hat family release gets OpenSSH ML-KEM.
+
+    native: RHEL 10.1 and later predefined policies already include it.
+    subpolicy: RHEL 9.8 and later, and RHEL 10.0, after the PQ subpolicy.
+    tls_only: RHEL 9.7. The PQ subpolicy enables hybrid TLS groups only.
+    unknown: any other release.
+    """
+    if not os_is_rhel_family(os_release):
+        return 'unknown'
+    parsed = parse_os_version(os_release.get('version_id', ''))
+    if parsed is None:
+        return 'unknown'
+    major, minor = parsed
+    if major > 10 or (major == 10 and minor >= 1):
+        return 'native'
+    if major == 9 and minor == 7:
+        return 'tls_only'
+    if (major == 9 and minor >= 8) or major == 10:
+        return 'subpolicy'
+    return 'unknown'
+
+
 def ssh_kex_remediation(os_release):
     """Return the role and fix text for a classical SSH key exchange."""
-    if crypto_policy_owns_ssh(os_release):
+    if not crypto_policy_owns_ssh(os_release):
+        return (
+            'remediate_sshd',
+            'Prepend a supported post-quantum key exchange. remediate_sshd does '
+            'this when update-crypto-policies is not installed.',
+        )
+    kind = openssh_mlkem_policy(os_release)
+    if kind == 'native':
         return (
             'remediate_crypto_policy',
-            'Append the PQ subpolicy. This operating system takes SSH key '
-            'exchange from the system crypto-policy. remediate_sshd does not '
-            'write a KexAlgorithms drop-in here.',
+            'RHEL 10.1 and later include OpenSSH ML-KEM in the predefined '
+            'crypto-policies. remediate_sshd does not write a KexAlgorithms drop-in.',
+        )
+    if kind == 'tls_only':
+        return (
+            'remediate_crypto_policy',
+            'On RHEL 9.7 the PQ subpolicy enables hybrid TLS groups and does not '
+            'add OpenSSH ML-KEM. OpenSSH ML-KEM via the subpolicy starts in RHEL 9.8. '
+            'remediate_sshd does not write a KexAlgorithms drop-in.',
+        )
+    if kind == 'subpolicy':
+        return (
+            'remediate_crypto_policy',
+            'Append the PQ subpolicy. On RHEL 9.8 and later that subpolicy adds '
+            'the OpenSSH key exchange mlkem768x25519-sha256. remediate_sshd does '
+            'not write a KexAlgorithms drop-in.',
         )
     return (
-        'remediate_sshd',
-        'Prepend a supported post-quantum key exchange. remediate_sshd does '
-        'this when the operating system does not use RHEL crypto-policies.',
+        'remediate_crypto_policy',
+        'This operating system takes SSH key exchange from the system crypto-policy. '
+        'remediate_sshd does not write a KexAlgorithms drop-in. '
+        'OpenSSH ML-KEM via the PQ subpolicy starts in RHEL 9.8. '
+        'RHEL 10.1 and later include it in the predefined policies.',
     )
 
 
-def crypto_policy_ready(profile, os_release):
+def backends_enable_pqc(backends):
+    """Return True when a crypto-policy back-end posture is hybrid or pqc_only."""
+    if not isinstance(backends, (list, tuple)):
+        return False
+    for backend in backends:
+        if not isinstance(backend, dict):
+            continue
+        if str(backend.get('posture') or '') in ('hybrid', 'pqc_only'):
+            return True
+    return False
+
+
+def crypto_policy_ready(profile, os_release, backends):
     """Return True when the active crypto-policy enables post-quantum algorithms.
 
     An explicit PQ or TEST-PQ subpolicy passes on every release. A custom
-    PQC component also passes. NO-PQ fails on every release. On a native
-    platform, DEFAULT, LEGACY, FUTURE, and FIPS already include post-quantum
-    algorithms and pass without a subpolicy.
+    PQC component also passes. NO-PQ fails on every release, including when a
+    back-end file still contains a hybrid group. A back-end posture of hybrid
+    or pqc_only passes on every release, including a VERSION_ID with no minor.
+    On a native platform, DEFAULT, LEGACY, FUTURE, and FIPS already include
+    post-quantum algorithms and pass without a subpolicy.
     """
+    if not isinstance(backends, (list, tuple)):
+        raise TypeError('backends must be a list of crypto-policy back-end records')
     if profile_disables_pqc(profile):
         return False
     if profile_enables_pqc(profile):
+        return True
+    if backends_enable_pqc(backends):
         return True
     if platform_class(os_release) != 'native':
         return False
@@ -309,64 +381,129 @@ def crypto_policy_ready(profile, os_release):
     return components[0] in _NATIVE_BASE_POLICIES
 
 
-def next_crypto_policy(profile, os_release, available_modules, fips_enabled, module_order):
+def _policy_without_pqc_markers(profile, drop_enabling):
+    """Return policy components, dropping NO-PQ and optionally PQ markers."""
+    kept = []
+    for part in str(profile or '').split(':'):
+        token = part.strip()
+        if not token:
+            continue
+        lowered = token.lower()
+        if lowered in _NO_PQC_SUBPOLICIES:
+            continue
+        if drop_enabling and lowered in _PQC_SUBPOLICIES:
+            continue
+        kept.append(token)
+    return kept
+
+
+def native_policy_without_nopq(profile, os_release):
+    """Return a native base policy with NO-PQ removed, or an empty string.
+
+    RHEL 10.1 and later already enable post-quantum algorithms in DEFAULT,
+    LEGACY, FUTURE, and FIPS. Clearing NO-PQ restores that policy and does
+    not require PQ.pmod.
+    """
+    if platform_class(os_release) != 'native':
+        return ''
+    if not profile_disables_pqc(profile):
+        return ''
+    kept = _policy_without_pqc_markers(profile, False)
+    if not kept or kept[0].lower() not in _NATIVE_BASE_POLICIES:
+        return ''
+    return ':'.join(kept)
+
+
+def _installed_modules(available_modules):
+    """Return a lower-case map of installed crypto-policy module names."""
+    installed = {}
+    for name in available_modules or []:
+        token = str(name or '').strip()
+        if token:
+            installed[token.lower()] = token
+    return installed
+
+
+def _first_installed(module_order, installed):
+    """Return the first module_order name that is installed."""
+    for candidate in module_order:
+        token = str(candidate or '').strip()
+        if token and token.lower() in installed:
+            return installed[token.lower()]
+    return ''
+
+
+def _append_module(profile, chosen):
+    """Return profile with NO-PQ removed and chosen appended once."""
+    kept = _policy_without_pqc_markers(profile, True)
+    if not kept:
+        kept.append('DEFAULT')
+    return ':'.join(kept + [chosen])
+
+
+def next_crypto_policy(profile, os_release, available_modules, fips_enabled, module_order, allow_fips):
     """Return the crypto-policy change for this host.
 
     available_modules lists installed module names such as PQ when PQ.pmod
     exists. The first installed name in module_order is appended. The shipped
     order is PQ, then TEST-PQ. Other subpolicies stay. NO-PQ and NO-PQC are
-    removed. A policy that already enables post-quantum algorithms is left
-    unchanged. A module named PQC is not selected.
+    removed. On a native release, NO-PQ is removed from DEFAULT, LEGACY,
+    FUTURE, or FIPS without requiring PQ.pmod. A policy that already enables
+    post-quantum algorithms is left unchanged. FIPS mode is skipped unless
+    allow_fips is true, and that opt-in appends PQ only. A module named PQC
+    is not selected.
     """
     if not isinstance(module_order, (list, tuple)):
         raise TypeError('module_order must be a list of crypto-policy module names')
-    if fips_enabled:
-        return {
-            'action': 'skip',
-            'target': '',
-            'module': '',
-            'skip_reason': 'FIPS mode is enabled; the PQ subpolicy was not applied',
-        }
+    if not isinstance(fips_enabled, bool):
+        raise TypeError('fips_enabled must be a bool')
+    if not isinstance(allow_fips, bool):
+        raise TypeError('allow_fips must be a bool')
+    release = os_release if isinstance(os_release, dict) else {}
     current = str(profile or '').strip()
-    if crypto_policy_ready(current, os_release if isinstance(os_release, dict) else {}):
+    restored = native_policy_without_nopq(current, release)
+    if restored and restored != current:
+        return {
+            'action': 'apply',
+            'target': restored,
+            'module': '',
+            'skip_reason': '',
+        }
+    if crypto_policy_ready(current, release, []):
         return {
             'action': 'skip',
             'target': current,
             'module': '',
             'skip_reason': 'The active crypto-policy already enables post-quantum algorithms.',
         }
-    installed = {}
-    for name in available_modules or []:
-        token = str(name or '').strip()
-        if token:
-            installed[token.lower()] = token
-    chosen = ''
-    for candidate in module_order:
-        token = str(candidate or '').strip()
-        if token and token.lower() in installed:
-            chosen = installed[token.lower()]
-            break
-    if not chosen:
+    if fips_enabled and not allow_fips:
         return {
             'action': 'skip',
             'target': '',
             'module': '',
-            'skip_reason': 'No PQ or TEST-PQ crypto-policy module is installed on this host.',
+            'skip_reason': (
+                'FIPS mode is enabled. Hybrid groups in FIPS mode are a reviewed '
+                'FIPS:PQ change on RHEL 9.7 and later, and applying them is not a '
+                'FIPS 140 validation claim.'
+            ),
         }
-    kept = []
-    for part in current.split(':'):
-        token = part.strip()
-        if not token:
-            continue
-        lowered = token.lower()
-        if lowered in _NO_PQC_SUBPOLICIES or lowered in _PQC_SUBPOLICIES:
-            continue
-        kept.append(token)
-    if not kept:
-        kept.append('DEFAULT')
+    installed = _installed_modules(available_modules)
+    order = ('PQ',) if fips_enabled and allow_fips else module_order
+    chosen = _first_installed(order, installed)
+    if not chosen:
+        if fips_enabled and allow_fips:
+            reason = 'FIPS opt-in was set and PQ.pmod is not installed on this host.'
+        else:
+            reason = 'No PQ or TEST-PQ crypto-policy module is installed on this host.'
+        return {
+            'action': 'skip',
+            'target': '',
+            'module': '',
+            'skip_reason': reason,
+        }
     return {
         'action': 'apply',
-        'target': ':'.join(kept + [chosen]),
+        'target': _append_module(current, chosen),
         'module': chosen,
         'skip_reason': '',
     }

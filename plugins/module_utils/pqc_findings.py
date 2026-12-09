@@ -286,8 +286,10 @@ def _kex_remediation(component, os_release):
             'remediate_nginx_tls',
             'ansible',
             'medium',
-            'Enable an ML-KEM hybrid for nginx. pqc.ansible.remediate_nginx_tls '
-            'sets the groups OpenSSL advertises.',
+            'When update-crypto-policies is installed, nginx follows that policy '
+            'and pqc.ansible.remediate_nginx_tls does not set ssl_ecdh_curve. '
+            'Otherwise the role writes a curve list only when OpenSSL advertises '
+            'a hybrid group.',
         )
     return (
         '',
@@ -598,6 +600,24 @@ def _bom_property(cbom, name):
     return None
 
 
+def _cbom_policy_backends(cbom):
+    """Return back-end posture records stored as CBOM properties."""
+    prefix = 'rhel:crypto-policy:backend:'
+    backends = []
+    for prop in cbom.get('properties') or []:
+        if not isinstance(prop, dict):
+            continue
+        name = str(prop.get('name') or '')
+        if not name.startswith(prefix):
+            continue
+        backends.append({
+            'name': name[len(prefix):],
+            'posture': str(prop.get('value') or ''),
+            'present': True,
+        })
+    return backends
+
+
 def _cbom_os_release(cbom):
     """Return an os-release dict from the CBOM properties this collection writes."""
     os_release = {}
@@ -620,7 +640,7 @@ def _crypto_policy_finding(cbom):
     if profile is None or str(profile).strip() == '':
         return None
     os_release = _cbom_os_release(cbom)
-    ready = crypto_policy_ready(str(profile), os_release)
+    ready = crypto_policy_ready(str(profile), os_release, _cbom_policy_backends(cbom))
     host_ref = (cbom.get('metadata') or {}).get('component', {}).get('name', '')
     if ready:
         return _cbom_finding(

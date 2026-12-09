@@ -56,7 +56,7 @@ rules:
       The system-wide crypto-policy should enable PQC algorithm modules
       to ensure all applications default to quantum-safe configurations.
     check_text: 'Run: update-crypto-policies --show'
-    fix_text: 'On RHEL 10.1 and later, DEFAULT already enables PQC. On RHEL 9.7 and RHEL 10.0, set DEFAULT:TEST-PQ or DEFAULT:PQ. Remove NO-PQ.'
+    fix_text: 'On RHEL 10.1 and later, DEFAULT already enables PQC; remove NO-PQ to restore it. On RHEL 9.7 and later, set DEFAULT:PQ. OpenSSH ML-KEM via that subpolicy starts in RHEL 9.8.'
     disruption: medium
     reboot_required: false
     aap_impact: caution

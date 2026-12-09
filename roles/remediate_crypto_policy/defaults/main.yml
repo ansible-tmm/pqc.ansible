@@ -14,4 +14,7 @@ remediate_crypto_openssl_conf_path: /etc/pki/tls/openssl.cnf
 remediate_crypto_restart_services:
   - sshd
 
+# FIPS:PQ is a reviewed change. It is not a FIPS 140 validation claim.
+remediate_crypto_allow_fips: false
+
 remediate_crypto_dry_run: false

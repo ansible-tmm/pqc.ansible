@@ -42,8 +42,16 @@ argument_specs:
         default:
           - sshd
         description: >-
-          sshd is restarted after a policy change when it is listed here.
-          nginx is never restarted by this role.
+          Services restarted after a policy change. Only restarted services
+          use the new policy. httpd, nginx, and other long-running consumers
+          still need a restart. This role does not reboot the host.
+      remediate_crypto_allow_fips:
+        type: bool
+        default: false
+        description: >-
+          When true and PQ.pmod is installed, append PQ on a FIPS host.
+          Hybrid groups in FIPS mode are a reviewed FIPS:PQ change on RHEL 9.7
+          and later. Applying them is not a FIPS 140 validation claim.
       remediate_crypto_dry_run:
         type: bool
         default: false

@@ -6,7 +6,9 @@ authority: >-
   by the end of 2026. High-risk systems migrate by the end of 2030, with
   quantum-safe software and firmware updates enabled by default. Migration
   of every risk level is due by the end of 2035. The roadmap calls for
-  hybrid deployments. Scope this profile with the inventory groups finance
+  hybrid deployments where they are suitable. A hybrid or pure
+  post-quantum name passes. A classical-only name remains the gap.
+  Scope this profile with the inventory groups finance
   or critical-infrastructure. Firmware-update evidence is a component
   property pqc:evidence=firmware-update; without it the control is not checked.
 scope:
@@ -32,7 +34,7 @@ controls:
         - kem
         - key-agree
     satisfied_when:
-      hybrid: true
+      pqc_algorithm: true
     if_unsatisfied:
       now: acceptable
       high_risk: disallowed
@@ -46,7 +48,7 @@ controls:
       primitive:
         - signature
     satisfied_when:
-      hybrid: true
+      pqc_algorithm: true
     if_unsatisfied:
       now: acceptable
       complete: disallowed
