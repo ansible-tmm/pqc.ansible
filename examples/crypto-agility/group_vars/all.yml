@@ -1,0 +1,9 @@
+---
+# Demo defaults for examples/crypto-agility. No Vault credentials.
+pqc_profiles:
+  - pci-dss-12.3.3
+  - nist-ir-8547
+pqc_report_dir: /tmp/pqc-reports
+pqc_write_asset_report: true
+pqc_remediate_profile: nist-ir-8547
+pqc_safe_dry_run: true

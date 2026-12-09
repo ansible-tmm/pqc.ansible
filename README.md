@@ -32,18 +32,23 @@ ansible-galaxy collection install pqc-ansible-1.0.0.tar.gz
 
 ## Dependencies
 
-Collection dependencies (declared in `galaxy.yml`). Names under the `community.*`
-namespace are **community** collections — not Red Hat Supported Content:
+`galaxy.yml` declares none. Installing this collection does not install another collection. `playbooks/discover_and_qualify.yml` and `playbooks/remediate_framework.yml` use `ansible.builtin` and this collection. `pqc_collect_nginx_certs` defaults to `false` so discovery does not call `community.crypto`.
 
-| Collection | Minimum Version | Support |
-|------------|-----------------|---------|
-| `community.crypto` | >= 2.0.0 | Community |
-| `community.general` | >= 5.0.0 | Community |
-| `community.hashi_vault` | >= 6.0.0 | Community |
-| `ansible.posix` | >= 1.5.0 | Ansible |
-| `ansible.windows` | >= 2.0.0 | Ansible |
+`ee/requirements.yml` is the execution environment for that path:
 
-Python (see `requirements.txt`): `hvac>=2.1.0` (Vault operations only).
+| Collection | Minimum version | Support | Used for |
+|------------|-----------------|---------|----------|
+| `pqc.ansible` | this repository | Unsupported demonstration | Discovery, CBOM, verdict, crypto-policy change |
+| `ansible.posix` | >= 1.5.0 | Certified | `ansible.posix.firewalld` on the report host. Omit it when `pqc_report_host` is unset |
+
+`ee/requirements-optional.yml` is not installed unless you append it. Each row is required only by the feature that names it. There is no certified replacement for the `community.*` rows.
+
+| Collection | Minimum version | Support | Used for |
+|------------|-----------------|---------|----------|
+| `ansible.windows` | >= 2.0.0 | Certified | `crypto_posture_snapshot_windows` only. Also install `pywinrm`. The discovery playbook does not call this role |
+| `community.crypto` | >= 2.0.0 | Community | nginx certificate inspection when `pqc_collect_nginx_certs` is `true`, and certificate issuance |
+| `community.hashi_vault` | >= 6.0.0 | Community | Vault issue and PKI roles. Also install `hvac` (`requirements.txt`) |
+| `community.general` | >= 5.0.0 | Community | `vault_deploy` only |
 
 ## What It Does
 
@@ -58,7 +63,7 @@ The `crypto_posture_snapshot` role scans targets without making changes:
 | System certificates | Public key algorithm, size, and expiry under `/etc/pki/tls/certs`, `/etc/pki/ca-trust/source/anchors`, and `/etc/ssl/certs` |
 | NSS trust store | `certutil -L -d sql:/etc/pki/nssdb` (override with `pqc_nss_db`) |
 | Java trust store | `keytool -list` on the first store that exists: `/etc/pki/java/cacerts`, then `/etc/ssl/certs/java/cacerts`. The default store password is `changeit` and the task output is not logged |
-| nginx certificates | SSL cert chain algorithms |
+| nginx certificates | Off unless `pqc_collect_nginx_certs` is `true`. That setting needs `community.crypto` |
 | Web TLS protocols | nginx `ssl_protocols` and Apache `SSLProtocol` must be TLS 1.3 only |
 | TLS services | Listeners on 443, 8443, 636, 993, and 995. Records the negotiated group, cipher, and a forced TLS 1.3 handshake |
 | SSH host keys | Key algorithms on disk and effective `HostKeyAlgorithms` |
@@ -361,10 +366,22 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | `remediate` | Discovery, then crypto-policy, nginx TLS groups, and SSH KEX. Later plays change the host |
 | `remediate_framework` | One safe framework role. `cnsa-2.0` and `pci-dss-12.3.3` do not change the host |
 | `qualify_profile` | Score a CBOM or a directory of `*.cbom.json` files against one framework profile |
+| `compare_posture` | Compare two report directories and fail when verdict, policy, first SSH key exchange, or a new classical public-key algorithm drifted |
 | `remediate_from_cbom` | Evaluate a CBOM, apply the automatable plan, report manual interventions |
 | `issue_certificate` | Classical Vault certificate to explicit paths |
 | `vault_deploy` | Deploy Vault server |
 | `vault_pki_setup` | Configure PKI CA hierarchy |
+
+## Crypto-agility demo
+
+`examples/crypto-agility/` is a lab walkthrough and is not installed with the collection. Copy `inventory.yml.example` to `inventory.yml` and edit the hosts. The four entry points are:
+
+1. Discovery and inventory — `examples/crypto-agility/01-discovery-inventory.yml`
+2. Crypto policy as code — `examples/crypto-agility/02-policy-as-code.yml`
+3. Cert and key lifecycle — `examples/crypto-agility/03-cert-key-lifecycle.yml`
+4. Continuous compliance and drift — `examples/crypto-agility/04-compliance-drift.yml`
+
+Commands, the milestone check, and the limits of each step are in [examples/crypto-agility/README.md](examples/crypto-agility/README.md).
 
 ## Testing
 

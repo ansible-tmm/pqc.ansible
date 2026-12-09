@@ -3,7 +3,9 @@ pqc_collect_packages: true
 pqc_collect_os_release: true
 pqc_collect_openssl: true
 pqc_collect_web_tls: true
-pqc_collect_nginx_certs: true
+# true calls community.crypto.x509_certificate_info. That collection is not
+# installed with this one. See ee/requirements-optional.yml.
+pqc_collect_nginx_certs: false
 pqc_collect_sshd: true
 pqc_collect_ssh_host_keys: true
 pqc_collect_system_certs: true

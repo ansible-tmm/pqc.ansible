@@ -27,16 +27,16 @@ tags:
   - vault
   - remediation
   - certificates
-dependencies:
-  community.crypto: ">=2.0.0"
-  ansible.posix: ">=1.5.0"
-  community.general: ">=5.0.0"
-  community.hashi_vault: ">=6.0.0"
-  ansible.windows: ">=2.0.0"
-repository: https://github.com/nmartins0611/pqc.ansible
-documentation: https://github.com/nmartins0611/pqc.ansible
-homepage: https://github.com/nmartins0611/pqc.ansible
-issues: https://github.com/nmartins0611/pqc.ansible/issues
+# No collection is installed with this one. discover_and_qualify.yml and
+# remediate_framework.yml use ansible.builtin and this collection.
+# ansible.posix is listed in ee/requirements.yml for the report host.
+# Windows, nginx certificate inspection, and Vault are in
+# ee/requirements-optional.yml.
+dependencies: {}
+repository: https://github.com/ansible-tmm/pqc.ansible
+documentation: https://github.com/ansible-tmm/pqc.ansible
+homepage: https://github.com/ansible-tmm/pqc.ansible
+issues: https://github.com/ansible-tmm/pqc.ansible/issues
 build_ignore:
   - .github
   - .gitignore
@@ -44,6 +44,7 @@ build_ignore:
   - tests/output
   - ee
   - demo
+  - examples
   - docs
   - playbooks/pqc_pipeline.yml
   - meta/compliance-profile.yml
