@@ -1,6 +1,6 @@
 # Crypto-agility demo
 
-Lab wrappers around the collection playbooks. This directory is not installed with the collection.
+Lab wrappers around the collection playbooks. This directory is not installed with the collection. The Automation Controller job templates for the wave hosts are in the repository [README](../../README.md#automation-controller).
 
 Copy the inventory and edit the hostnames:
 

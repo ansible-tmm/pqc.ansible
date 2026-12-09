@@ -17,13 +17,22 @@ Evaluates cryptographic posture with native OS tools, produces standards-aligned
 
 ## Installation
 
-From Automation Hub (recommended):
+This collection is not on Automation Hub. Clone `main`:
 
 ```bash
-ansible-galaxy collection install pqc.ansible
+git clone -b main https://github.com/ansible-tmm/pqc.ansible.git
+cd pqc.ansible
 ```
 
-From a locally built tarball:
+`ee/requirements.yml` installs this collection from `https://github.com/ansible-tmm/pqc.ansible.git` at `version: main`, plus certified `ansible.posix`. Build the execution environment from that checkout:
+
+```bash
+ansible-builder build -f ee/execution-environment.yml -t pqc-ansible-ee:latest -v3
+```
+
+Push the image to a registry the controller already pulls, then add it as an execution environment. A project sync does not install the collection into the default execution environment.
+
+A local tarball install does not pull any other collection:
 
 ```bash
 ansible-galaxy collection build .
@@ -41,7 +50,7 @@ ansible-galaxy collection install pqc-ansible-1.0.0.tar.gz
 | `pqc.ansible` | this repository | Unsupported demonstration | Discovery, CBOM, verdict, crypto-policy change |
 | `ansible.posix` | >= 1.5.0 | Certified | `ansible.posix.firewalld` on the report host. Omit it when `pqc_report_host` is unset |
 
-`ee/requirements-optional.yml` is not installed unless you append it. Each row is required only by the feature that names it. There is no certified replacement for the `community.*` rows.
+`ee/requirements-optional.yml` is a catalog. Copy one row into `ee/requirements.yml` for the feature you are turning on. Copying the whole file installs all of them. There is no certified replacement for the `community.*` rows.
 
 | Collection | Minimum version | Support | Used for |
 |------------|-----------------|---------|----------|
@@ -374,7 +383,7 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 
 ## Crypto-agility demo
 
-`examples/crypto-agility/` is a lab walkthrough and is not installed with the collection. Copy `inventory.yml.example` to `inventory.yml` and edit the hosts. The four entry points are:
+`examples/crypto-agility/` is a lab walkthrough and is not installed with the collection. It is on `main`. Copy `inventory.yml.example` to `inventory.yml` and edit the hosts when you run the playbooks from a checkout. The four entry points are:
 
 1. Discovery and inventory — `examples/crypto-agility/01-discovery-inventory.yml`
 2. Crypto policy as code — `examples/crypto-agility/02-policy-as-code.yml`
@@ -382,6 +391,43 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 4. Continuous compliance and drift — `examples/crypto-agility/04-compliance-drift.yml`
 
 Commands, the milestone check, and the limits of each step are in [examples/crypto-agility/README.md](examples/crypto-agility/README.md).
+
+### Automation Controller
+
+Run the jobs from the controller that can reach the RHEL inventory. Add a project named `PQC discovery content` with source `https://github.com/ansible-tmm/pqc.ansible`, branch `main`, and update on launch. Point the job templates at the `pqc-ansible-ee` image built above. Use a machine credential that can escalate on the scan targets.
+
+Run discovery first. Limit the job to the hosts you intend to scan. Leave out any host that also runs another demo. Do not apply a crypto-policy change to that host. An apply restarts `sshd`.
+
+| Field | Discovery | Policy dry-run |
+|-------|-----------|----------------|
+| Playbook | `examples/crypto-agility/01-discovery-inventory.yml` | `examples/crypto-agility/02-policy-as-code.yml` |
+| Limit | The scan hosts | The same scan hosts |
+| Execution environment | `pqc-ansible-ee` | `pqc-ansible-ee` |
+
+Discovery extra variables:
+
+```yaml
+pqc_profiles:
+  - pci-dss-12.3.3
+  - nist-ir-8547
+pqc_report_dir: /tmp/pqc-reports
+pqc_write_asset_report: true
+pqc_report_host: ""
+pqc_collect_nginx_certs: false
+```
+
+`nist-ir-8547` applies to the scanned host. `pci-dss-12.3.3` stays `not_applicable` until that host is also in the inventory group `pci` or `cardholder`. Leave `pqc_report_host` empty. Setting it installs nginx on that host and opens port 8080. `/tmp/pqc-reports` is on the execution node and is removed when the job ends.
+
+Policy dry-run extra variables:
+
+```yaml
+pqc_remediate_profile: nist-ir-8547
+pqc_safe_dry_run: true
+```
+
+Read the dry-run before you set `pqc_safe_dry_run: false`. An apply on RHEL 9.7+ or 10.1 sets the `:PQ` subpolicy and restarts `sshd` on the limited hosts only. Run discovery again after the apply.
+
+Skip `03-cert-key-lifecycle.yml` on this execution environment. It needs Vault, and `community.hashi_vault` is not in the image. Skip `04-compliance-drift.yml` across two job templates. Each job deletes `/tmp/pqc-reports` when it ends, so the baseline and the current report are not both there for the comparison.
 
 ## Testing
 
