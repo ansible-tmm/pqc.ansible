@@ -61,7 +61,7 @@ rules:
     reboot_required: false
     aap_impact: caution
     aap_impact_reason: >
-      Crypto-policies affect SSH, OpenSSL, and GnuTLS system-wide; DEFAULT:PQC is
+      Crypto-policies affect SSH, OpenSSL, and GnuTLS system-wide; DEFAULT:PQ is
       additive but verify the sub-policy does not restrict legacy algorithms needed
       by the Controller.
 

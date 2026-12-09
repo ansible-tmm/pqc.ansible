@@ -12,13 +12,16 @@ argument_specs:
         default: ""
         description: >-
           Base RHEL crypto-policy. Empty keeps the active base and appends
-          the PQC subpolicy. Set FUTURE and subpolicy_only false to switch bases.
+          the PQ subpolicy. Set FUTURE and subpolicy_only false to switch bases.
       remediate_crypto_policy_subpolicies:
         type: list
         elements: str
         default:
-          - PQC
-        description: Crypto-policy sub-policy modules to enable.
+          - PQ
+          - TEST-PQ
+        description: >-
+          Installed crypto-policy modules to consider, first match wins.
+          The shipped module is PQ. TEST-PQ is the older preview name.
       remediate_crypto_policy_subpolicy_only:
         type: bool
         default: true
@@ -27,7 +30,7 @@ argument_specs:
         type: bool
         default: false
         description: >-
-          Retired. Ignored. TLS groups are selected by the PQC crypto-policy
+          Retired. Ignored. TLS groups are selected by the PQ crypto-policy
           subpolicy, not by an OpenSSL cnf drop-in.
       remediate_crypto_openssl_groups:
         type: str

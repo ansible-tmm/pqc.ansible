@@ -6,14 +6,12 @@
 DOCUMENTATION = r'''
 ---
 module: select_crypto_policy
-short_description: Choose an installed PQC crypto-policy module
+short_description: Choose an installed PQ crypto-policy module
 description:
   - Selects the crypto-policy string to apply on one host.
-  - Appends the first installed module in the order PQC, PQ, TEST-PQ.
-  - Keeps existing subpolicies other than NO-PQ, NO-PQC, and a PQC module
-    that is being replaced.
-  - Skips when FIPS is enabled, no module is installed, or the active
-    policy already enables post-quantum algorithms.
+  - Appends the first installed module in module_order. The shipped order is PQ, then TEST-PQ.
+  - Keeps existing subpolicies other than NO-PQ, NO-PQC, and a post-quantum module that is being replaced.
+  - Skips when FIPS is enabled, no PQ or TEST-PQ module is installed, or the active policy already enables post-quantum algorithms.
 version_added: "1.0.0"
 options:
   profile:
@@ -26,6 +24,11 @@ options:
     required: true
   available_modules:
     description: Installed crypto-policy module names, without the C(.pmod) suffix.
+    type: list
+    elements: str
+    required: true
+  module_order:
+    description: Module names to consider, first match wins. The shipped order is PQ, then TEST-PQ.
     type: list
     elements: str
     required: true
@@ -46,7 +49,10 @@ EXAMPLES = r'''
       version_id: "9.7"
       id_like: fedora
     available_modules:
-      - PQC
+      - PQ
+    module_order:
+      - PQ
+      - TEST-PQ
     fips_enabled: false
   register: pqc_policy_choice
 '''
@@ -83,6 +89,7 @@ def main():
             profile=dict(type='str', required=True),
             os_release=dict(type='dict', required=True),
             available_modules=dict(type='list', elements='str', required=True),
+            module_order=dict(type='list', elements='str', required=True),
             fips_enabled=dict(type='bool', required=True),
         ),
         supports_check_mode=True,
@@ -92,6 +99,7 @@ def main():
         module.params['os_release'],
         module.params['available_modules'],
         module.params['fips_enabled'],
+        module.params['module_order'],
     )
     module.exit_json(changed=False, **choice)
 

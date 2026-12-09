@@ -1,0 +1,294 @@
+{
+  "output": "pqc-ansible-breakout.pptx",
+  "slides": [
+    {
+      "layout": "slide16",
+      "slots": {
+        "title": "Post-quantum readiness",
+        "subhead": "Run PQC as a control loop",
+        "presenter1": ["Nuno Martins", "pqc.ansible"]
+      },
+      "notes": [
+        "Technical breakout on the pqc.ansible collection, version 1.0.0.",
+        "Say up front: this is an unsupported demo. It is not a Red Hat product, and Red Hat Support does not cover it.",
+        "The Ansible Automation Platform frame is the talk brand. It is not a claim that this collection ships in the product.",
+        "Walk-aways: PQC is an inventory and policy problem; the collection is scan, CBOM, verdict, safe change; Ansible matters because the same inventory reads and changes, and a failed check rolls back."
+      ]
+    },
+    {
+      "layout": "slide32",
+      "slots": {
+        "marker": "Agenda",
+        "lead": "Own this loop",
+        "topics": [
+          "The deadline",
+          "Public-key crypto expires on a date",
+          "The inventory",
+          "One read-only pass over the host",
+          "The rulebooks",
+          "One CBOM, different verdicts",
+          "Why Ansible",
+          "Read, check, change, and rerun"
+        ]
+      },
+      "notes": [
+        "Twenty minutes. Four moves.",
+        "Do not promise a cryptographically relevant quantum computer date. The dates later in the deck are milestones encoded in profiles/.",
+        "Confirm those milestones against the primary standard before anyone treats them as policy."
+      ]
+    },
+    {
+      "layout": "slide25",
+      "slots": {
+        "marker": "Why now",
+        "title": "Decrypt later.",
+        "supporting": "Someone can record traffic now and read it when classical public-key crypto fails. Start with an inventory, not a cutover."
+      },
+      "notes": [
+        "Harvest-now, decrypt-later, in one sentence. No year attached.",
+        "The operational consequence: you need to know which keys, protocols, and policies are still classical, on which hosts, before you change anything.",
+        "A scanner report that nobody can rerun is not that inventory."
+      ]
+    },
+    {
+      "layout": "slide50",
+      "slots": {
+        "marker": "The problem",
+        "title": "A scanner is not a migration",
+        "subhead": "Three gaps that already sit in the estate",
+        "col1_head": "It is scattered",
+        "col1_body": "SSH, TLS, certs, NSS, Java, IdM, DNSSEC, and crypto-policy are separate facts.",
+        "col2_head": "Rules disagree",
+        "col2_body": "NIST allows a pure PQC suite. BSI fails it. CNSA 2.0 rejects ML-KEM-768.",
+        "col3_head": "No clean cutover",
+        "col3_body": "Vault cannot issue a PQC certificate yet. The next CBOM still lists classical certs.",
+        "icon1": "Server stack",
+        "icon2": "Ansible policy rules",
+        "icon3": "Padlock (locked)"
+      },
+      "notes": [
+        "Column 2 is the talk. One algorithm can pass one profile and fail another. That is why a single red/green score is the wrong artifact.",
+        "Column 3 keeps the room honest. HashiCorp Vault in this collection is still a classical CA. Reissue does not improve the PQC score.",
+        "Source for the rule split: profiles/nist-ir-8547.yml, profiles/bsi-tr-02102-1.yml, profiles/cnsa-2.0.yml."
+      ]
+    },
+    {
+      "layout": "slide27",
+      "slots": {
+        "marker": "The collection",
+        "title": "Read. Judge. Change."
+      },
+      "notes": [
+        "Section turn. The next slides follow playbooks/discover_and_qualify.yml, then the safe remediation roles.",
+        "Stress the order. The discover play does not change the host. Change is a later playbook, and two of the six profiles change nothing."
+      ]
+    },
+    {
+      "layout": "funnel5",
+      "slots": {
+        "marker": "The loop",
+        "title": "From a live host to a verdict",
+        "subhead": "The discover play does not change the host",
+        "stage1_label": "Read-only snapshot",
+        "stage2_label": "CycloneDX CBOM",
+        "stage3_label": "Framework profile",
+        "stage4_label": "Host verdict",
+        "stage5_label": "Published report"
+      },
+      "notes": [
+        "crypto_posture_snapshot reads. normalize_pqc writes Common Findings Format v1.0.0. generate_cbom writes one CycloneDX 1.6 CBOM per host on the controller.",
+        "qualify_profile compares each profile in profiles/ with those CBOMs. Inventory groups decide scope. Outside the group the verdict is not_applicable.",
+        "Host verdicts are allow, deprecated, deny, or not_applicable. acceptable on a control is a gap the current milestone still permits.",
+        "Set pqc_report_host and report_server publishes the directory with nginx on port 8080. On Automation Controller the copy under /tmp/pqc-reports is removed when the job ends. The published copy is the one that remains."
+      ]
+    },
+    {
+      "layout": "slide51",
+      "slots": {
+        "marker": "Discovery",
+        "title": "What the snapshot actually reads",
+        "col1_head": "OpenSSL runtime",
+        "col1_body": "Version and KEM list",
+        "col2_head": "Trust stores",
+        "col2_body": "System, NSS, and Java",
+        "col3_head": "TLS listeners",
+        "col3_body": "443, 8443, 636, 993, 995",
+        "col4_head": "SSH posture",
+        "col4_body": "Host keys and live KEX",
+        "col5_head": "Crypto-policy",
+        "col5_body": "Name, FIPS, back-ends",
+        "col6_head": "Identities",
+        "col6_body": "IdM, DNSSEC, keystores",
+        "icon1": "Key",
+        "icon2": "Locker",
+        "icon3": "Network",
+        "icon4": "Server",
+        "icon5": "Gear",
+        "icon6": "User"
+      },
+      "notes": [
+        "Native tools only: openssl, sshd -T, update-crypto-policies, certutil, keytool. No agent.",
+        "Each algorithm is labeled hybrid, pqc_only, or classical. Example hybrid: X25519MLKEM768. Example pqc_only: ML-KEM-768.",
+        "A crypto-policy name can look fine while a back-end is still classical. That back-end still fails.",
+        "Also collected, and left manual later: service certificates, private key paths (not opened), IPsec, certmonger, 389 Directory Server, application keystores.",
+        "crypto_posture_snapshot_windows reads Schannel groups, OpenSSH for Windows, and the LocalMachine My store. That path is not on this slide. Remediation for it is not in the collection."
+      ]
+    },
+    {
+      "layout": "slide70",
+      "slots": {
+        "marker": "Rulebooks",
+        "title": "Same CBOM, different bars",
+        "subhead": "PCI DSS 12.3.3 checks the inventory, not the algorithms.",
+        "table_title": "01   Profiles in pqc.ansible 1.0.0",
+        "table": [
+          ["Profile", "Scope", "The bar", "Safe change"],
+          ["NIST IR 8547", "Every host", "PQ keys. Deny in 2036", "Policy, SSH, nginx"],
+          ["High-impact", "high-impact, hva", "TLS 1.3, then PQ keys", "nginx stays TLS 1.3"],
+          ["BSI TR-02102-1", "Every host", "Hybrid. Pure PQC fails", "SSH and nginx"],
+          ["EU high-risk", "finance, crit-infra", "Hybrid plus firmware", "SSH and nginx only"],
+          ["CNSA 2.0", "Every host", "ML-KEM-1024. Not 768", "No change to the host"]
+        ],
+        "source": "Source: pqc.ansible profile files, 2026"
+      },
+      "notes": [
+        "These dates are the milestones in profiles/, not an independent reading of the standards. Say that.",
+        "NIST IR 8547: a public-key miss is acceptable at the now milestone (2026-12-01), deprecated from 2031-01-01, disallowed from 2036-01-01. The table compresses that to the disallow year.",
+        "High-impact is scoped to inventory groups high-impact or hva. The profile also carries TLS 1.3. The remediation role holds nginx to TLS 1.3.",
+        "BSI TR-02102-1: key agreement and signatures must be hybrid. A pure post-quantum suite fails the hybrid test.",
+        "EU high-risk applies to finance or critical-infrastructure. Firmware-update evidence is required and stays manual.",
+        "CNSA 2.0: ML-KEM-1024 for key establishment. ML-KEM-768 does not pass. A miss is acceptable until 2027-01-01 in the collection summary. remediate_cnsa_2_0 does not change the host.",
+        "PCI DSS 12.3.3, omitted from the grid for space: groups cardholder or pci. The CBOM must exist, TLS cipher suites must be recorded, and the CBOM must be under 365 days old. Algorithms are out of scope. The role does not change the host. The scan is the inventory."
+      ]
+    },
+    {
+      "layout": "slide54",
+      "slots": {
+        "marker": "Why Ansible",
+        "title": "Same language reads and changes",
+        "subhead": "Scope, a separate read, a check that can fail, an artifact you keep",
+        "col1_head": "Scope is the inventory",
+        "col1_body": "A profile applies only to its groups. Everyone else is not_applicable.",
+        "col2_head": "Read is its own play",
+        "col2_body": "crypto_posture_snapshot never edits. Remediation is a later playbook.",
+        "col3_head": "Fail the check, revert",
+        "col3_body": "sshd -t or nginx -t must pass. If not, the drop-in is removed.",
+        "col4_head": "The CBOM outlives the job",
+        "col4_body": "Controller jobs are ephemeral. Publish the report, then qualify again.",
+        "icon1": "Folder",
+        "icon2": "Report",
+        "icon3": "Shield",
+        "icon4": "Lifecycle"
+      },
+      "notes": [
+        "This is the thesis slide. Stay here.",
+        "Inventory groups are the policy scope. You do not write a second scanner per framework.",
+        "Idempotence shows up as a drop-in, not a rewrite of sshd_config. The effective list from sshd -T is what gets the hybrid KEX prepended.",
+        "The rollback is specific: a failed sshd -t or nginx -t deletes the drop-in. The previous configuration stays.",
+        "ingest_cbom can judge a CycloneDX 1.6 or 1.7 CBOM from another scanner, with an OPA Rego policy and a Python fallback. Host probes such as sshd -T cannot be reconstructed from a CBOM. Those stay on the discovery path.",
+        "Ansible here means the automation language plus a job runner. Automation Controller is useful because the job filesystem disappears. The report host is how the evidence survives."
+      ]
+    },
+    {
+      "layout": "slide42",
+      "slots": {
+        "marker": "Safe change",
+        "title": "Change a little. Leave the rest.",
+        "subhead": "Dry-run first. A bad sshd -t or nginx -t is discarded.",
+        "body_left": {
+          "head": "What a role will edit",
+          "lead": "Classical algorithms stay in place.",
+          "bullets": [
+            "Appends the :PQ subpolicy when PQ.pmod is installed",
+            "Prepends mlkem768x25519-sha256 on non-Red Hat systems",
+            "Sets nginx groups OpenSSL advertises"
+          ]
+        },
+        "body_right": {
+          "head": "What stays a report",
+          "lead": "The score does not move on these.",
+          "bullets": [
+            "Vault still issues classical certificates",
+            "CNSA 2.0 and PCI DSS do not edit the host",
+            "CNSA rejects the 768 hybrid we prepend"
+          ]
+        }
+      },
+      "notes": [
+        "remediate_crypto_policy keeps the active base and appends :PQ when PQ.pmod is installed. The policy string is DEFAULT:PQ. TEST-PQ is the older preview module. It does not switch the host to a new base unless you ask.",
+        "remediate_sshd is for operating systems that do not use RHEL crypto-policies. It asks ssh -Q kex and prepends only algorithms OpenSSH actually lists. On RHEL, the PQ subpolicy sets the SSH key exchange, and this role does not write a drop-in.",
+        "Framework roles for NIST append :PQ. BSI and EU write the sshd drop-in only outside the Red Hat family, plus nginx groups. cnsa-2.0 and pci-dss-12.3.3 record the gap and do not change the host.",
+        "CNSA 2.0 rejects the ML-KEM-768 hybrid those SSH and nginx changes advertise. Do not run the NIST role and expect a CNSA pass.",
+        "remediate_certificates and vault_issue_cert are classical, are not part of playbooks/remediate.yml, and do not change the PQC score.",
+        "report_scanned_assets.yml lists what to deploy and what stays manual: service certificates, private keys, keystores, IdM, certmonger, directory certificates, DNSSEC. Private key files are not opened.",
+        "First command to show: ansible-playbook playbooks/remediate_framework.yml -i inventory.yml -e pqc_remediate_profile=nist-ir-8547 -e pqc_safe_dry_run=true"
+      ]
+    },
+    {
+      "layout": "flywheel",
+      "slots": {
+        "marker": "The point",
+        "title": "Then run the scan again",
+        "subhead": "The new CBOM is the proof the change worked",
+        "hub_label": "Posture",
+        "stage1_label": "Scan the host",
+        "stage2_label": "Judge the CBOM",
+        "stage3_label": "Change safely"
+      },
+      "notes": [
+        "Close the loop in this order.",
+        "ansible-playbook playbooks/discover_and_qualify.yml -i inventory.yml",
+        "ansible-playbook playbooks/remediate_framework.yml -i inventory.yml -e pqc_remediate_profile=nist-ir-8547 -e pqc_safe_dry_run=true",
+        "Drop pqc_safe_dry_run only after the dry-run is reviewed. Then run discover_and_qualify again.",
+        "The roles do not rewrite the CBOM. Classical certificates and signatures are still in the next file, so the next verdict still reports them. That is the correct result until a PQC CA exists.",
+        "Pass pqc_as_of=2036-01-01 if you want to show a later milestone without waiting for it."
+      ]
+    },
+    {
+      "layout": "slide52",
+      "slots": {
+        "marker": "Before questions",
+        "title": "Say the limits out loud",
+        "subhead": "The README is the contract for this talk.",
+        "item1_head": "Unsupported demo",
+        "item1_body": "No Red Hat Support and no SLA. Validate every host yourself.",
+        "item2_head": "No post-quantum CA",
+        "item2_body": "Rotation waits on a CA that can issue post-quantum certificates.",
+        "item3_head": "Windows is read-only",
+        "item3_body": "Schannel and OpenSSH are read. A Windows remediation role is not here.",
+        "icon1": "Shield",
+        "icon2": "Key",
+        "icon3": "Server"
+      },
+      "notes": [
+        "Read the banner in README.md if someone asks whether to run this in production. The answer in the repo is: unsupported demonstration, use at your own risk.",
+        "Platforms the collection targets: RHEL 8, RHEL 9, RHEL 10. Ansible 2.16 or newer.",
+        "Windows: crypto_posture_snapshot_windows produces a pqc_crypto_report. The README states that normalization onto the Linux evaluators, and a remediate_schannel_tls role, are not included yet.",
+        "Also not automated: firmware signing evidence, service certificate reissue, IdM, certmonger, directory certificates, DNSSEC keys."
+      ]
+    },
+    {
+      "layout": "slide27",
+      "slots": {
+        "marker": "Take this home",
+        "title": "The loop is the control."
+      },
+      "notes": [
+        "Land it. Ansible is powerful here because the audit, the policy, and the change are the same artifact, rerun on the same inventory.",
+        "A one-off CBOM from a laptop is a screenshot. A playbook that publishes the next CBOM is a control.",
+        "Point them at profiles/ and playbooks/discover_and_qualify.yml, not at a migration slogan."
+      ]
+    },
+    {
+      "layout": "slide17",
+      "slots": {
+        "title": "Thank you"
+      },
+      "notes": [
+        "Repository: https://github.com/nmartins0611/pqc.ansible",
+        "Good questions to take: which inventory group they are actually in, which profile that selects, and which assets the scan will leave on the manual list.",
+        "If you show a live run, keep pqc_safe_dry_run=true until the room has seen the diff."
+      ]
+    }
+  ]
+}

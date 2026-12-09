@@ -1,14 +1,15 @@
 ---
 # PQC Compliance: cryptographic remediation (Collection)
 #
-# Changes RHEL crypto-policy, SSH hybrid key exchange, and nginx TLS groups.
+# Changes the RHEL crypto-policy (PQ subpolicy), nginx TLS groups, and SSH
+# key exchange on operating systems that do not use RHEL crypto-policies.
 # Certificate replacement is classical and lives in playbooks/issue_certificate.yml.
 # It does not change the PQC certificate result.
 #
 # Selective remediation via tags:
-#   --tags remediate_crypto_policy - Append the PQC crypto-policy subpolicy
+#   --tags remediate_crypto_policy - Append the PQ crypto-policy subpolicy
 #   --tags remediate_nginx         - Configure nginx TLS groups
-#   --tags remediate_sshd          - Prepend PQC KEX algorithms
+#   --tags remediate_sshd          - Prepend post-quantum KEX algorithms on non-Red Hat systems
 #
 # Dry run (assess only):
 #   -e remediate_crypto_dry_run=true

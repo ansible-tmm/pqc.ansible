@@ -14,6 +14,7 @@ __metaclass__ = type
 import re
 
 from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
+    crypto_policy_owns_ssh,
     crypto_policy_ready,
 )
 
@@ -58,7 +59,9 @@ _DNSSEC_REASON = (
 )
 _SSH_REASON = (
     'This SSH host key stays until OpenSSH can generate an ML-DSA host key. '
-    'remediate_sshd changes the key exchange and leaves the host key files in place.'
+    'On operating systems that do not use RHEL crypto-policies, remediate_sshd '
+    'changes the key exchange and leaves the host key files in place. On RHEL, '
+    'the PQ subpolicy sets the key exchange.'
 )
 _PRIVATE_READ = (
     'No scanned service configuration names this key. The public half was read. '
@@ -69,17 +72,17 @@ _PRIVATE_LOCKED = (
     'access or confirm the path. The file was not modified.'
 )
 _FIPS_REASON = (
-    'FIPS mode is enabled. remediate_crypto_policy does not append the PQC '
+    'FIPS mode is enabled. remediate_crypto_policy does not append the PQ '
     'subpolicy on a FIPS host. The crypto-policy change is a manual review.'
 )
 _BACKEND_REASON = (
     'This back-end still scores classical while the active policy already '
     'enables post-quantum algorithms. Review the file before changing it. '
-    'remediate_crypto_policy leaves a policy that already enables PQC unchanged.'
+    'remediate_crypto_policy leaves a policy that already enables post-quantum algorithms unchanged.'
 )
 _POLICY_REASON = (
     'The active crypto-policy does not enable post-quantum algorithms. '
-    'remediate_crypto_policy appends the installed PQC module and rewrites every '
+    'remediate_crypto_policy appends the installed PQ module and rewrites every '
     'back-end, including Libreswan, Kerberos, BIND, Sequoia, libssh, and the '
     'OpenSSL config.'
 )
@@ -94,8 +97,13 @@ _NGINX_CERT_REASON = (
 )
 _SSHD_REASON = (
     'The first sshd key exchange is not post-quantum. remediate_sshd prepends a '
-    'post-quantum key exchange when ssh advertises one. Host key files stay on '
-    'the manual list.'
+    'post-quantum key exchange when ssh advertises one and the operating system '
+    'does not use RHEL crypto-policies. Host key files stay on the manual list.'
+)
+_SSHD_POLICY_REASON = (
+    'The first sshd key exchange is not post-quantum. This operating system '
+    'takes SSH key exchange from the PQ subpolicy. remediate_sshd does not '
+    'write a drop-in here.'
 )
 _TRUST_NOTE = (
     'System, NSS, and Java trust stores hold public CA certificates. They are '
@@ -159,7 +167,9 @@ def asset_remediation_report(report):
     deploy = []
     deploy.extend(policy_deploy)
     deploy.extend(_nginx_deploy(body))
-    deploy.extend(_sshd_deploy(body))
+    ssh_manual, ssh_deploy = _sshd_decision(body)
+    manual.extend(ssh_manual)
+    deploy.extend(ssh_deploy)
     return {
         'host': body.get('host') or '',
         'collected_at': body.get('collected_at') or '',
@@ -577,16 +587,33 @@ def _nginx_deploy(body):
     return [_deploy('remediate_nginx_tls', 'remediate_nginx', _NGINX_REASON, _nginx_evidence(body))]
 
 
-def _sshd_deploy(body):
+def _sshd_decision(body):
+    """Return manual rows and deploy rows for the first sshd key exchange.
+
+    Red Hat family hosts take that key exchange from the PQ subpolicy, so
+    the sshd drop-in is not offered. Other operating systems get remediate_sshd.
+    """
     kex = body.get('sshd_first_kex')
     if not isinstance(kex, dict):
-        return []
+        return [], []
     name = str(kex.get('name') or '').strip()
     posture = str(kex.get('posture') or 'unknown')
     if not name or not _needs_work(posture):
-        return []
+        return [], []
     evidence = '%s (%s)' % (name, posture)
-    return [_deploy('remediate_sshd', 'remediate_sshd', _SSHD_REASON, evidence)]
+    os_release = body.get('os_release')
+    if not isinstance(os_release, dict):
+        os_release = {}
+    if crypto_policy_owns_ssh(os_release):
+        return [_manual(
+            'sshd-kex',
+            '',
+            name,
+            posture,
+            _SSHD_POLICY_REASON,
+            {'evidence': evidence},
+        )], []
+    return [], [_deploy('remediate_sshd', 'remediate_sshd', _SSHD_REASON, evidence)]
 
 
 def _follow_up(deploy):

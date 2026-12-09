@@ -1,15 +1,13 @@
-- name: Append the PQC crypto-policy subpolicy
+- name: Append the PQ crypto-policy subpolicy
   ansible.builtin.include_role:
     name: pqc.ansible.remediate_crypto_policy
   vars:
     remediate_crypto_policy_base: ""
-    remediate_crypto_policy_subpolicies:
-      - PQC
     remediate_crypto_policy_subpolicy_only: true
     remediate_crypto_restart_services: []
     remediate_crypto_dry_run: "{{ pqc_safe_dry_run | bool }}"
 
-- name: Prepend a hybrid SSH key exchange
+- name: Prepend a hybrid SSH key exchange on non-Red Hat systems
   ansible.builtin.include_role:
     name: pqc.ansible.remediate_sshd
   vars:
@@ -36,8 +34,8 @@
       profile: nist-ir-8547-high-impact
       dry_run: "{{ pqc_safe_dry_run | bool }}"
       applied:
-        - crypto-policy PQC subpolicy when the module is installed
-        - hybrid SSH key exchange prepended to the current list
+        - PQ subpolicy when PQ.pmod or TEST-PQ.pmod is installed
+        - sshd key-exchange drop-in on hosts outside the Red Hat family
         - nginx TLS 1.3 and hybrid groups when nginx is installed
       manual:
         - TLS services other than nginx

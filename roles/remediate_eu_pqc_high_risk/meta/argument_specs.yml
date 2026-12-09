@@ -2,7 +2,7 @@ argument_specs:
   main:
     short_description: Additive remediation for the eu-pqc-high-risk profile
     description:
-      - Prepends a hybrid SSH key exchange to the current list.
+      - Writes an sshd key-exchange drop-in only on hosts outside the Red Hat family.
       - Sets nginx hybrid groups when nginx is installed.
       - Does not write firmware-update evidence and does not change signatures.
     options:

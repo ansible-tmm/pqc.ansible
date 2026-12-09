@@ -22,7 +22,7 @@
     fail_msg: >-
       Failed to apply crypto policy {{ _target_policy }}.
       Current policy: {{ _verify_policy.stdout | trim }}.
-      The PQC sub-policy may not be available on this RHEL version.
+      The PQ subpolicy may not be available on this RHEL version.
   when:
     - _crypto_policy_skip_reason | length == 0
     - _policy_set_result is changed

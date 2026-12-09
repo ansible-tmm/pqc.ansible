@@ -147,7 +147,7 @@ openssl_version_parts(comp) := parts if {
 # ---------------------------------------------------------------- remediation helpers
 
 # Where a listener/protocol condition gets corrected.
-listener_role(comp) := "remediate_sshd" if {
+listener_role(comp) := ssh_kex_role if {
 	service_name(comp) == "ssh"
 } else := "remediate_nginx_tls" if {
 	service_name(comp) == "nginx"
@@ -163,8 +163,22 @@ listener_disruption(comp) := "low" if {
 	service_name(comp) == "ssh"
 } else := "medium"
 
+# Operating systems that take OpenSSH key exchange from crypto-policies.
+crypto_policy_owns_ssh if {
+	some token in os_tokens
+	token in {"rhel", "centos", "rocky", "almalinux", "ol", "redhat", "fedora", "amzn"}
+}
+
+ssh_kex_role := "remediate_crypto_policy" if {
+	crypto_policy_owns_ssh
+} else := "remediate_sshd"
+
+ssh_kex_fix := "Append the PQ subpolicy. This operating system takes SSH key exchange from the system crypto-policy. remediate_sshd does not write a KexAlgorithms drop-in here." if {
+	crypto_policy_owns_ssh
+} else := "Prepend a supported post-quantum key exchange. remediate_sshd does this when the operating system does not use RHEL crypto-policies."
+
 # Where a key-exchange algorithm condition gets corrected.
-kex_role(comp) := "remediate_sshd" if {
+kex_role(comp) := ssh_kex_role if {
 	service_name(comp) == "ssh"
 } else := "remediate_nginx_tls" if {
 	service_name(comp) == "nginx"
@@ -175,6 +189,12 @@ kex_automation(comp) := "ansible" if {
 } else := "ansible" if {
 	service_name(comp) == "nginx"
 } else := "manual"
+
+kex_fix(comp) := ssh_kex_fix if {
+	service_name(comp) == "ssh"
+} else := "Enable an ML-KEM hybrid for nginx. pqc.ansible.remediate_nginx_tls sets the groups OpenSSL advertises." if {
+	service_name(comp) == "nginx"
+} else := "Enable an ML-KEM hybrid key exchange for the owning service."
 
 kex_disruption(comp) := "low" if {
 	service_name(comp) == "ssh"
@@ -330,7 +350,7 @@ findings contains finding if {
 		"asset_ref": object.get(comp, "bom-ref", object.get(comp, "name", "")),
 		"description": "Key-exchange algorithm assets must use ML-KEM or a hybrid to resist quantum decryption. Classical-only KEX fails.",
 		"check_text": "Confirm the algorithm family is ML-KEM or an ML-KEM hybrid.",
-		"fix_text": "Enable ML-KEM hybrid KEX for the owning service. SSH is handled by pqc.ansible.remediate_sshd; nginx TLS by pqc.ansible.remediate_nginx_tls.",
+		"fix_text": kex_fix(comp),
 		"evidence": {"asset": object.get(comp, "name", "")},
 		"remediation": {
 			"role": kex_role(comp),
@@ -406,9 +426,9 @@ findings contains finding if {
 		"asset_ref": object.get(comp, "bom-ref", object.get(comp, "name", "")),
 		"description": "SSH must offer a post-quantum key exchange such as mlkem768x25519-sha256.",
 		"check_text": "Run: sshd -T | grep kexalgorithms",
-		"fix_text": "Prepend a supported PQC KEX algorithm. pqc.ansible.remediate_sshd does this.",
+		"fix_text": ssh_kex_fix,
 		"evidence": {"asset": object.get(comp, "name", "")},
-		"remediation": {"role": "remediate_sshd", "automation": "ansible", "disruption": "low"},
+		"remediation": {"role": ssh_kex_role, "automation": "ansible", "disruption": "low"},
 	}
 }
 
@@ -673,9 +693,9 @@ findings contains finding if {
 		"severity": "low",
 		"category": "System Configuration",
 		"asset_ref": object.get(object.get(input.metadata, "component", {}), "name", ""),
-		"description": "The active crypto-policy must enable post-quantum algorithms. Append the first installed module among PQC, PQ, and TEST-PQ.",
+		"description": "The active crypto-policy must enable post-quantum algorithms. Append the first installed module among PQ and TEST-PQ.",
 		"check_text": "Run: update-crypto-policies --show",
-		"fix_text": "Append PQC, PQ, or TEST-PQ to the active policy. pqc.ansible.remediate_crypto_policy selects the module that is installed.",
+		"fix_text": "Append PQ, or TEST-PQ when that is the installed module, to the active policy. pqc.ansible.remediate_crypto_policy selects the module that is installed.",
 		"evidence": {"asset": bom_property("rhel:crypto-policy:profile")},
 		"remediation": {"role": "remediate_crypto_policy", "automation": "ansible", "disruption": "medium"},
 	}

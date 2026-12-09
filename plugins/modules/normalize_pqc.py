@@ -107,6 +107,7 @@ from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     nginx_protocols_tls13_only,
     openssl_version_at_least,
     platform_class,
+    ssh_kex_remediation,
     weakest_posture,
     rpm_major_at_least,
     rpm_package_installed,
@@ -489,7 +490,7 @@ def evaluate_sshd_config(report):
             'key exchange method (e.g., mlkem768x25519-sha256) when available.'
         ),
         'check_text': 'Check /etc/ssh/sshd_config for KexAlgorithms directive.',
-        'fix_text': 'Add PQC KEX algorithms to sshd_config KexAlgorithms when supported by OpenSSH.',
+        'fix_text': ssh_kex_remediation(report.get('os_release') or {})[1],
         'evidence': {
             'actual_value': kex_line if kex_line else '(KexAlgorithms not explicitly configured — using system default)',
             'expected_value': 'KexAlgorithms including mlkem or sntrup',
@@ -497,7 +498,7 @@ def evaluate_sshd_config(report):
             'scanner_rule_id': 'pqc_sshd_kex_algorithms',
         },
         'remediation': {
-            'role': 'remediate_sshd',
+            'role': ssh_kex_remediation(report.get('os_release') or {})[0],
             'available': True,
             'disruption': 'low',
         },
@@ -536,13 +537,13 @@ def evaluate_crypto_policy(report):
         'check_text': 'Run: update-crypto-policies --show',
         'fix_text': (
             'Append the first installed crypto-policy module in the order '
-            'PQC, PQ, TEST-PQ. Keep the other subpolicies. '
+            'PQ, TEST-PQ. Keep the other subpolicies. '
             'Remove NO-PQ. On RHEL 10.1 and later, DEFAULT, LEGACY, FUTURE, '
-            'and FIPS already enable PQC.'
+            'and FIPS already enable post-quantum algorithms.'
         ),
         'evidence': {
             'actual_value': f'Profile: {profile}, FIPS: {fips_enabled}, platform: {release_class}',
-            'expected_value': 'TEST-PQ, PQ, or PQC subpolicy, or a native PQC base policy on RHEL 10.1+',
+            'expected_value': 'PQ or TEST-PQ subpolicy, or a native base policy on RHEL 10.1+',
             'message': f'Local overrides: {len(local_overrides)} files',
             'scanner_rule_id': 'pqc_crypto_policy_profile',
         },
@@ -704,11 +705,11 @@ def evaluate_sshd_kex_priority(report):
             'SSH Configuration',
             'sshd must offer mlkem768x25519-sha256 as its first key exchange.',
             'Run: sshd -T | grep kexalgorithms',
-            'Prepend mlkem768x25519-sha256 to the effective KexAlgorithms list.',
+            ssh_kex_remediation(report.get('os_release') or {})[1],
             '(sshd configuration was not collected)',
             'mlkem768x25519-sha256 first in kexalgorithms',
             'sshd_crypto_lines was absent from the crypto report.',
-            'remediate_sshd',
+            ssh_kex_remediation(report.get('os_release') or {})[0],
             True,
             'low',
         )]
@@ -730,6 +731,7 @@ def evaluate_sshd_kex_priority(report):
         else:
             status = 'fail'
             message = 'mlkem768x25519-sha256 is not in the effective key exchange list.'
+    ssh_role, ssh_fix = ssh_kex_remediation(report.get('os_release') or {})
     return [make_finding(
         'pqc_sshd_kex_mlkem768_priority',
         'SSH KEX Prioritizes mlkem768x25519-sha256',
@@ -738,11 +740,11 @@ def evaluate_sshd_kex_priority(report):
         'SSH Configuration',
         'The effective sshd key exchange list must start with mlkem768x25519-sha256.',
         'Run: sshd -T | grep kexalgorithms',
-        'Prepend mlkem768x25519-sha256 to the effective KexAlgorithms list.',
+        ssh_fix,
         actual,
         'mlkem768x25519-sha256 first in kexalgorithms',
         message,
-        'remediate_sshd',
+        ssh_role,
         True,
         'low',
     )]
@@ -776,6 +778,7 @@ def evaluate_sshd_first_kex(report):
         status = 'not_checked'
         message = 'The first key exchange was not recognized.'
         actual = name
+    ssh_role, ssh_fix = ssh_kex_remediation(report.get('os_release') or {})
     return [make_finding(
         'pqc_sshd_first_kex_posture',
         'First SSH Key Exchange Posture',
@@ -784,11 +787,11 @@ def evaluate_sshd_first_kex(report):
         'SSH Configuration',
         'The first effective sshd key exchange is classified as hybrid, pure post-quantum, or classical.',
         'Run: sshd -T | grep kexalgorithms',
-        'Put a hybrid or post-quantum algorithm first. remediate_sshd prepends mlkem768x25519-sha256.',
+        ssh_fix,
         actual,
         'hybrid or pqc_only',
         message,
-        'remediate_sshd',
+        ssh_role,
         True,
         'low',
     )]

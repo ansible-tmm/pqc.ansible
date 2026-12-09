@@ -2,9 +2,11 @@ galaxy_info:
   role_name: remediate_nist_ir_8547
   author: Nuno Martins (@nunom11)
   description: >
-    Additive NIST IR 8547 remediation. Appends the PQC crypto-policy,
-    prepends a hybrid SSH key exchange, and configures nginx TLS when nginx
-    is installed. Classical algorithms and certificates stay.
+    Additive NIST IR 8547 remediation. Appends the PQ crypto-policy
+    subpolicy and configures nginx TLS when nginx is installed. The sshd
+    drop-in is written only outside the Red Hat family, because RHEL takes
+    SSH key exchange from the PQ subpolicy. Classical algorithms and
+    certificates stay.
   license: MIT
   min_ansible_version: "2.16"
   platforms:

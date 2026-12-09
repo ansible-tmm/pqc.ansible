@@ -2,7 +2,7 @@ argument_specs:
   main:
     short_description: Additive remediation for the bsi-tr-02102-1 profile
     description:
-      - Prepends a hybrid SSH key exchange to the current list.
+      - Writes an sshd key-exchange drop-in only on hosts outside the Red Hat family.
       - Sets nginx hybrid groups when nginx is installed.
       - Does not append a post-quantum-only crypto-policy and does not change signatures.
     options:

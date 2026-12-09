@@ -167,20 +167,20 @@ PQC remediation changes three controls. It does not issue post-quantum certifica
 
 | Role | Action | Vault Required |
 |------|--------|---------------|
-| `remediate_crypto_policy` | Appends the `PQC` subpolicy to the active crypto-policy when that module is installed | No |
+| `remediate_crypto_policy` | Appends the `PQ` subpolicy (`DEFAULT:PQ`) when `PQ.pmod` is installed. `TEST-PQ` is the older preview module | No |
 | `remediate_nginx_tls` | Sets nginx TLS protocols and key-exchange groups that OpenSSL advertises | No |
-| `remediate_sshd` | Prepends supported PQC KEX algorithms to the effective `sshd -T` list | No |
+| `remediate_sshd` | On non-Red Hat systems, prepends a post-quantum key exchange to the effective `sshd -T` list. On RHEL, that key exchange comes from the `PQ` subpolicy | No |
 
 `remediate_certificates` and `vault_issue_cert` issue classical certificates to explicit paths. They are not part of `playbooks/remediate.yml` and do not change the PQC score.
 
-`playbooks/remediate_framework.yml` runs one safe role for a profile. The role prepends a hybrid SSH key exchange and, where that profile can use it, nginx TLS 1.3 groups. Classical algorithms stay. `cnsa-2.0` and `pci-dss-12.3.3` do not change the host.
+`playbooks/remediate_framework.yml` runs one safe role for a profile. NIST profiles append the `PQ` subpolicy. On RHEL that subpolicy sets SSH key exchange. `remediate_sshd` writes a key-exchange drop-in only on operating systems that do not use RHEL crypto-policies. nginx TLS 1.3 groups are set where the profile allows them. Classical algorithms stay. `cnsa-2.0` and `pci-dss-12.3.3` do not change the host.
 
 | Profile | Role | What it changes |
 |---------|------|-----------------|
-| `nist-ir-8547` | `remediate_nist_ir_8547` | `:PQC` subpolicy, hybrid SSH key exchange, nginx TLS 1.3 groups |
+| `nist-ir-8547` | `remediate_nist_ir_8547` | `:PQ` subpolicy, sshd drop-in on non-Red Hat systems, nginx TLS 1.3 groups |
 | `nist-ir-8547-high-impact` | `remediate_nist_ir_8547_high_impact` | Same, with nginx held to TLS 1.3 |
-| `bsi-tr-02102-1` | `remediate_bsi_tr_02102_1` | Hybrid SSH key exchange and nginx groups |
-| `eu-pqc-high-risk` | `remediate_eu_pqc_high_risk` | Hybrid SSH key exchange and nginx groups |
+| `bsi-tr-02102-1` | `remediate_bsi_tr_02102_1` | sshd drop-in on non-Red Hat systems, and nginx groups |
+| `eu-pqc-high-risk` | `remediate_eu_pqc_high_risk` | sshd drop-in on non-Red Hat systems, and nginx groups |
 | `cnsa-2.0` | `remediate_cnsa_2_0` | Nothing. The gap stays manual |
 | `pci-dss-12.3.3` | `remediate_pci_dss_12_3_3` | Nothing. The discover scan is the inventory |
 
@@ -284,10 +284,12 @@ ansible-playbook pqc.ansible.remediate_from_cbom \
 
 Evaluates the CBOM with OPA when the `opa` binary (or an OPA server) is available, falls back to the built-in rules otherwise, and applies the automatable portion of the plan.
 
-### 5. Remediate SSH (no Vault needed)
+### 5. Remediate SSH on non-Red Hat systems (no Vault needed)
+
+`remediate_sshd` writes an sshd drop-in. It does not write that drop-in on RHEL, CentOS, Fedora, or the other systems that take SSH key exchange from crypto-policies. On those hosts, append the `PQ` subpolicy with `remediate_crypto_policy`.
 
 ```yaml
-- name: SSH PQC hardening
+- name: SSH post-quantum hardening
   hosts: all
   become: true
   roles:
@@ -303,7 +305,7 @@ ansible-playbook pqc.ansible.remediate \
   -e remediate_sshd_dry_run=true
 ```
 
-Drop the dry-run variables to apply crypto-policy, nginx TLS groups, and SSH KEX.
+Drop the dry-run variables to apply the `PQ` subpolicy, nginx TLS groups, and, on non-Red Hat systems, the SSH key exchange.
 
 ### 7. Classical certificate from Vault
 
@@ -337,14 +339,14 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | `vault_pki_setup` | Root + Intermediate CA hierarchy on Vault |
 | `vault_issue_cert` | Issue certificates from Vault PKI |
 | `remediate_certificates` | Report classical certificates; replace only an explicit target list |
-| `remediate_crypto_policy` | Append the PQC crypto-policy subpolicy |
+| `remediate_crypto_policy` | Append the `PQ` crypto-policy subpolicy |
 | `remediate_nginx_tls` | nginx TLS protocols and key-exchange groups |
-| `remediate_sshd` | Prepend PQC KEX algorithms to the effective sshd list |
+| `remediate_sshd` | Prepend a post-quantum key exchange on non-Red Hat systems |
 | `remediate_from_plan` | Apply the CBOM remediation plan from `ingest_cbom`; automatable entries run, manual entries are reported |
 | `remediate_nist_ir_8547` | Additive NIST IR 8547 remediation. Classical algorithms and certificates stay |
 | `remediate_nist_ir_8547_high_impact` | Additive high-impact remediation. nginx is held to TLS 1.3 |
-| `remediate_bsi_tr_02102_1` | Hybrid SSH key exchange and nginx groups. No post-quantum-only policy |
-| `remediate_eu_pqc_high_risk` | Hybrid SSH key exchange and nginx groups. Firmware and signatures stay manual |
+| `remediate_bsi_tr_02102_1` | sshd drop-in on non-Red Hat systems, and nginx groups. No post-quantum-only policy |
+| `remediate_eu_pqc_high_risk` | sshd drop-in on non-Red Hat systems, and nginx groups. Firmware and signatures stay manual |
 | `remediate_cnsa_2_0` | Records the CNSA 2.0 gap. Does not change the host |
 | `remediate_pci_dss_12_3_3` | Records that the discover scan is the PCI inventory. Does not change the host |
 | `report_scanned_assets` | Write a per-host JSON review of scanned assets. Does not change the host |

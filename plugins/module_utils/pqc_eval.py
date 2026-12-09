@@ -18,6 +18,10 @@ _PQC_SUBPOLICIES = frozenset(('pqc', 'pq', 'test-pq'))
 _NO_PQC_SUBPOLICIES = frozenset(('no-pq', 'no-pqc', 'nopqc'))
 _NATIVE_BASE_POLICIES = frozenset(('default', 'legacy', 'future', 'fips'))
 _RHEL_FAMILY_IDS = frozenset(('rhel', 'centos', 'rocky', 'almalinux', 'ol', 'redhat'))
+# Distributions whose OpenSSH key exchange comes from crypto-policies.
+# Fedora and Amazon Linux ship that mechanism and are not in the RHEL
+# version check above.
+_CRYPTO_POLICY_OS_IDS = _RHEL_FAMILY_IDS | frozenset(('fedora', 'amzn'))
 _TLS13 = 'TLSv1.3'
 _APACHE_TLS = ('TLSv1', 'TLSv1.1', 'TLSv1.2', 'TLSv1.3')
 _MLKEM768_KEX = 'mlkem768x25519-sha256'
@@ -185,11 +189,12 @@ def profile_disables_pqc(profile):
 
 
 def profile_enables_pqc(profile):
-    """Return True when a crypto-policy profile has a PQC subpolicy component.
+    """Return True when a crypto-policy profile enables post-quantum algorithms.
 
-    Components are split on ':'. Exact names PQC, PQ, and TEST-PQ count.
-    NO-PQ does not count, and a filesystem path that merely contains those
-    letters does not count because it is not a policy component.
+    Components are split on ':'. The shipped names are PQ and TEST-PQ.
+    A custom component named PQC also counts, so an already-applied profile
+    is left unchanged. NO-PQ does not count. A filesystem path that merely
+    contains those letters does not count, because it is not a policy component.
     """
     return any(part in _PQC_SUBPOLICIES for part in policy_components(profile))
 
@@ -253,12 +258,44 @@ def platform_class(os_release):
     return 'unsupported'
 
 
+def crypto_policy_owns_ssh(os_release):
+    """Return True when the system crypto-policy sets OpenSSH key exchange.
+
+    RHEL, Fedora, and the rebuilds that ship crypto-policies take SSH key
+    exchange from the PQ subpolicy. remediate_sshd writes a drop-in only
+    when this is false.
+    """
+    if not isinstance(os_release, dict) or not os_release:
+        return False
+    if os_release.get('present') is False:
+        return False
+    tokens = os_identity_tokens(os_release)
+    return any(token in _CRYPTO_POLICY_OS_IDS for token in tokens)
+
+
+def ssh_kex_remediation(os_release):
+    """Return the role and fix text for a classical SSH key exchange."""
+    if crypto_policy_owns_ssh(os_release):
+        return (
+            'remediate_crypto_policy',
+            'Append the PQ subpolicy. This operating system takes SSH key '
+            'exchange from the system crypto-policy. remediate_sshd does not '
+            'write a KexAlgorithms drop-in here.',
+        )
+    return (
+        'remediate_sshd',
+        'Prepend a supported post-quantum key exchange. remediate_sshd does '
+        'this when the operating system does not use RHEL crypto-policies.',
+    )
+
+
 def crypto_policy_ready(profile, os_release):
     """Return True when the active crypto-policy enables post-quantum algorithms.
 
-    An explicit PQ, TEST-PQ, or PQC subpolicy passes on every release.
-    NO-PQ fails on every release. On a native platform, DEFAULT, LEGACY,
-    FUTURE, and FIPS already include PQC and pass without a subpolicy.
+    An explicit PQ or TEST-PQ subpolicy passes on every release. A custom
+    PQC component also passes. NO-PQ fails on every release. On a native
+    platform, DEFAULT, LEGACY, FUTURE, and FIPS already include post-quantum
+    algorithms and pass without a subpolicy.
     """
     if profile_disables_pqc(profile):
         return False
@@ -272,23 +309,23 @@ def crypto_policy_ready(profile, os_release):
     return components[0] in _NATIVE_BASE_POLICIES
 
 
-_CRYPTO_MODULE_ORDER = ('PQC', 'PQ', 'TEST-PQ')
-
-
-def next_crypto_policy(profile, os_release, available_modules, fips_enabled):
+def next_crypto_policy(profile, os_release, available_modules, fips_enabled, module_order):
     """Return the crypto-policy change for this host.
 
-    available_modules lists installed module names such as PQC when
-    PQC.pmod exists. The first installed name in the order PQC, PQ,
-    TEST-PQ is appended. Other subpolicies stay. NO-PQ and NO-PQC are
-    removed. A policy that already enables PQC is left unchanged.
+    available_modules lists installed module names such as PQ when PQ.pmod
+    exists. The first installed name in module_order is appended. The shipped
+    order is PQ, then TEST-PQ. Other subpolicies stay. NO-PQ and NO-PQC are
+    removed. A policy that already enables post-quantum algorithms is left
+    unchanged. A module named PQC is not selected.
     """
+    if not isinstance(module_order, (list, tuple)):
+        raise TypeError('module_order must be a list of crypto-policy module names')
     if fips_enabled:
         return {
             'action': 'skip',
             'target': '',
             'module': '',
-            'skip_reason': 'FIPS mode is enabled; the PQC subpolicy was not applied',
+            'skip_reason': 'FIPS mode is enabled; the PQ subpolicy was not applied',
         }
     current = str(profile or '').strip()
     if crypto_policy_ready(current, os_release if isinstance(os_release, dict) else {}):
@@ -304,16 +341,17 @@ def next_crypto_policy(profile, os_release, available_modules, fips_enabled):
         if token:
             installed[token.lower()] = token
     chosen = ''
-    for candidate in _CRYPTO_MODULE_ORDER:
-        if candidate.lower() in installed:
-            chosen = installed[candidate.lower()]
+    for candidate in module_order:
+        token = str(candidate or '').strip()
+        if token and token.lower() in installed:
+            chosen = installed[token.lower()]
             break
     if not chosen:
         return {
             'action': 'skip',
             'target': '',
             'module': '',
-            'skip_reason': 'No PQC, PQ, or TEST-PQ crypto-policy module is installed on this host.',
+            'skip_reason': 'No PQ or TEST-PQ crypto-policy module is installed on this host.',
         }
     kept = []
     for part in current.split(':'):

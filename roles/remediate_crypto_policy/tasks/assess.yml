@@ -50,18 +50,17 @@
     path: /usr/share/crypto-policies/policies/modules
   register: _pqc_module_dir
 
-- name: Find installed PQC crypto-policy modules
+- name: Find installed PQ crypto-policy modules
   ansible.builtin.find:
     paths: /usr/share/crypto-policies/policies/modules
     patterns:
-      - PQC.pmod
       - PQ.pmod
       - TEST-PQ.pmod
     file_type: file
   register: _pqc_module_files
   when: _pqc_module_dir.stat.isdir | default(false)
 
-- name: Record installed PQC crypto-policy module names
+- name: Record installed PQ crypto-policy module names
   ansible.builtin.set_fact:
     _installed_pqc_modules: "{{ _names }}"
   vars:
@@ -76,13 +75,13 @@
         | list
       }}
 
-- name: Show installed PQC crypto-policy modules
+- name: Show installed PQ crypto-policy modules
   ansible.builtin.debug:
     msg: >-
       {{
         'Installed crypto-policy modules: ' ~ (_installed_pqc_modules | join(', '))
         if (_installed_pqc_modules | length) > 0
-        else 'No PQC, PQ, or TEST-PQ crypto-policy module is installed.'
+        else 'No PQ or TEST-PQ crypto-policy module is installed.'
       }}
 
 - name: Select the crypto-policy this host can apply
@@ -90,6 +89,7 @@
     profile: "{{ _current_crypto_policy.stdout | trim }}"
     os_release: "{{ _crypto_os_release }}"
     available_modules: "{{ _installed_pqc_modules }}"
+    module_order: "{{ remediate_crypto_policy_subpolicies }}"
     fips_enabled: "{{ 'is enabled' in (_fips_status.stdout | default('')) }}"
   register: _policy_choice
 

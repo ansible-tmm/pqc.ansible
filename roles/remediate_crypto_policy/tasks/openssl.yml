@@ -3,4 +3,4 @@
   ansible.builtin.debug:
     msg: >-
       OpenSSL cnf snippets are not written under /etc/crypto-policies/local.d.
-      Enable the PQC subpolicy with remediate_crypto_policy instead.
+      Enable the PQ subpolicy with remediate_crypto_policy instead.

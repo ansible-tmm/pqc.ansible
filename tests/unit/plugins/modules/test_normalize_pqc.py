@@ -70,7 +70,7 @@ CRYPTO_REPORT_PQC_READY = {
     },
     'openssl_packages': {'openssl': [{'version': '3.5.0', 'release': '1.el9', 'arch': 'x86_64'}]},
     'crypto_policy': {
-        'profile': 'DEFAULT:PQC',
+        'profile': 'DEFAULT:PQ',
         'fips_enabled': False,
         'fips_output': '',
         'local_overrides': ['/etc/crypto-policies/local.d/pqc.txt'],
@@ -400,7 +400,7 @@ class TestNormalizePQCCFFCompliance:
         assert by_id['pqc_crypto_policy_profile']['remediation']['available'] is True
         assert by_id['pqc_crypto_policy_profile']['remediation']['role'] == 'remediate_crypto_policy'
         assert by_id['pqc_sshd_kex_algorithms']['remediation']['available'] is True
-        assert by_id['pqc_sshd_kex_algorithms']['remediation']['role'] == 'remediate_sshd'
+        assert by_id['pqc_sshd_kex_algorithms']['remediation']['role'] == 'remediate_crypto_policy'
         assert by_id['pqc_openssl_version']['remediation']['available'] is False
         cert_findings = [f for f in result['findings'] if f['rule_id'].startswith('pqc_cert_')]
         assert cert_findings[0]['remediation']['available'] is False
@@ -746,7 +746,9 @@ class TestWindowsScoring:
 class TestNextCryptoPolicy:
     """Append the first installed module and keep the other subpolicies."""
 
-    def test_default_ospp_appends_pqc(self):
+    _order = ('PQ', 'TEST-PQ')
+
+    def test_default_ospp_appends_pq(self):
         from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
             next_crypto_policy,
         )
@@ -755,10 +757,11 @@ class TestNextCryptoPolicy:
             {'present': True, 'id': 'rhel', 'version_id': '9.7', 'id_like': 'fedora'},
             ['PQ', 'PQC'],
             False,
+            self._order,
         )
         assert choice['action'] == 'apply'
-        assert choice['target'] == 'DEFAULT:OSPP:PQC'
-        assert choice['module'] == 'PQC'
+        assert choice['target'] == 'DEFAULT:OSPP:PQ'
+        assert choice['module'] == 'PQ'
 
     def test_ready_policy_is_not_changed(self):
         from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
@@ -767,8 +770,9 @@ class TestNextCryptoPolicy:
         choice = next_crypto_policy(
             'DEFAULT',
             {'present': True, 'id': 'rhel', 'version_id': '10.1'},
-            ['PQC'],
+            ['PQ'],
             False,
+            self._order,
         )
         assert choice['action'] == 'skip'
 
@@ -776,8 +780,12 @@ class TestNextCryptoPolicy:
         from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
             next_crypto_policy,
         )
-        fips = next_crypto_policy('DEFAULT', {'id': 'rhel', 'version_id': '9.7'}, ['PQC'], True)
-        missing = next_crypto_policy('DEFAULT:OSPP', {'id': 'rhel', 'version_id': '9.7'}, [], False)
+        fips = next_crypto_policy(
+            'DEFAULT', {'id': 'rhel', 'version_id': '9.7'}, ['PQ'], True, self._order,
+        )
+        missing = next_crypto_policy(
+            'DEFAULT:OSPP', {'id': 'rhel', 'version_id': '9.7'}, [], False, self._order,
+        )
         assert fips['action'] == 'skip'
         assert 'FIPS' in fips['skip_reason']
         assert missing['action'] == 'skip'

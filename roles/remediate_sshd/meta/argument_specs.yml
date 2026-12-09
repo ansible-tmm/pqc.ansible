@@ -1,11 +1,11 @@
 ---
 argument_specs:
   main:
-    short_description: Harden SSH with PQC key exchange algorithms
+    short_description: Prepend a post-quantum SSH key exchange outside the Red Hat family
     description:
-      - Configures sshd with post-quantum KEX algorithms.
-      - Sets modern AEAD ciphers and MACs.
-      - Optionally regenerates host keys (removes RSA/ECDSA).
+      - Writes an sshd KexAlgorithms drop-in on operating systems that do not use RHEL crypto-policies.
+      - On RHEL, Fedora, and the other Red Hat family systems, SSH key exchange comes from the PQ subpolicy and this role writes nothing.
+      - Optionally regenerates host keys (removes RSA/ECDSA) on the systems where the drop-in is written.
     options:
       remediate_sshd_kex_algorithms:
         type: list

@@ -1,5 +1,6 @@
 ---
-# PQC-ready SSH key exchange algorithms (ML-KEM hybrid + classical fallbacks)
+# Post-quantum SSH key exchange for operating systems that do not use RHEL crypto-policies.
+# On the Red Hat family, the PQ subpolicy sets this and the role writes nothing.
 remediate_sshd_kex_algorithms:
   - mlkem768x25519-sha256
   - sntrup761x25519-sha512@openssh.com

@@ -2,8 +2,8 @@ argument_specs:
   main:
     short_description: Additive remediation for the nist-ir-8547 profile
     description:
-      - Appends the PQC crypto-policy subpolicy when that module is installed.
-      - Prepends a hybrid SSH key exchange to the current list.
+      - Appends the PQ crypto-policy subpolicy when PQ.pmod or TEST-PQ.pmod is installed.
+      - Writes an sshd key-exchange drop-in only on hosts outside the Red Hat family.
       - Sets nginx to TLS 1.3 and hybrid groups when nginx is installed.
       - Does not remove classical algorithms, replace certificates, or restart sshd for the policy change.
     options:

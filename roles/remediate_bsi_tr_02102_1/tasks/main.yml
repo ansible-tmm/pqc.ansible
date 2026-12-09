@@ -1,4 +1,4 @@
-- name: Prepend a hybrid SSH key exchange
+- name: Prepend a hybrid SSH key exchange on non-Red Hat systems
   ansible.builtin.include_role:
     name: pqc.ansible.remediate_sshd
   vars:
@@ -25,12 +25,13 @@
       profile: bsi-tr-02102-1
       dry_run: "{{ pqc_safe_dry_run | bool }}"
       applied:
-        - hybrid SSH key exchange prepended to the current list
+        - sshd key-exchange drop-in on hosts outside the Red Hat family
         - nginx hybrid groups when nginx is installed
       manual:
         - signatures
         - classical key agreement left in place
         - crypto-policy is not switched to a post-quantum-only policy
+        - SSH key exchange on Red Hat family hosts. The PQ subpolicy owns it, and this profile does not apply that subpolicy
 
 - name: Show the BSI safe remediation
   ansible.builtin.debug:

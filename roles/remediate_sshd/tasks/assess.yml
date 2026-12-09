@@ -44,6 +44,12 @@
   ansible.builtin.set_fact:
     _final_kex: "{{ (_available_pqc_kex + _effective_kex) | unique | list }}"
     _sshd_pqc_skipped: "{{ _available_pqc_kex | length == 0 }}"
+    _sshd_skip_reason: >-
+      {{
+        'OpenSSH does not advertise a supported post-quantum key exchange.'
+        if (_available_pqc_kex | length) == 0
+        else ''
+      }}
 
 - name: Display SSH assessment
   ansible.builtin.debug:

@@ -19,6 +19,7 @@ import re
 from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     algorithm_is_pqc,
     crypto_policy_ready,
+    ssh_kex_remediation,
 )
 
 AAP_IMPACT = {
@@ -263,24 +264,37 @@ def is_ssh_protocol(component):
     return service_for(component) == 'ssh'
 
 
-def _listener_remediation(component):
+def _listener_remediation(component, os_release):
     """Map a listener/protocol condition to its remediation."""
     kind = service_for(component)
     if kind == 'ssh':
-        return 'remediate_sshd', 'ansible', 'low'
+        role, _fix_text = ssh_kex_remediation(os_release)
+        return role, 'ansible', 'low'
     if kind == 'nginx':
         return 'remediate_nginx_tls', 'ansible', 'medium'
     return 'configure_tls13', 'manual', 'medium'
 
 
-def _kex_remediation(component):
-    """Map a key-exchange algorithm condition to its remediation."""
+def _kex_remediation(component, os_release):
+    """Map a key-exchange algorithm condition to its remediation and fix text."""
     kind = service_for(component)
     if kind == 'ssh':
-        return 'remediate_sshd', 'ansible', 'low'
+        role, fix_text = ssh_kex_remediation(os_release)
+        return role, 'ansible', 'low', fix_text
     if kind == 'nginx':
-        return 'remediate_nginx_tls', 'ansible', 'medium'
-    return '', 'manual', 'medium'
+        return (
+            'remediate_nginx_tls',
+            'ansible',
+            'medium',
+            'Enable an ML-KEM hybrid for nginx. pqc.ansible.remediate_nginx_tls '
+            'sets the groups OpenSSL advertises.',
+        )
+    return (
+        '',
+        'manual',
+        'medium',
+        'Enable an ML-KEM hybrid key exchange for the owning service.',
+    )
 
 
 def _openssl_component_version(component):
@@ -338,6 +352,7 @@ def evaluate_cbom_builtin(cbom):
     """
     findings = []
     components = cbom.get('components') or []
+    os_release = _cbom_os_release(cbom)
 
     for comp in components:
         if not isinstance(comp, dict):
@@ -387,7 +402,7 @@ def evaluate_cbom_builtin(cbom):
                     {'role': '', 'automation': 'none', 'disruption': 'low'},
                 ))
             else:
-                role, automation, disruption = _listener_remediation(comp)
+                role, automation, disruption = _listener_remediation(comp, os_release)
                 findings.append(_cbom_finding(
                     'pqc_cbom_protocol_mlkem',
                     'TLS Protocol Offers No ML-KEM Key Exchange',
@@ -404,7 +419,7 @@ def evaluate_cbom_builtin(cbom):
             tokens = _TLS_VERSION_TOKEN.findall(
                 ' '.join([str(comp.get('version') or ''), str(name)]))
             if tokens and tokens[-1] != '1.3':
-                role, automation, disruption = _listener_remediation(comp)
+                role, automation, disruption = _listener_remediation(comp, os_release)
                 findings.append(_cbom_finding(
                     'pqc_cbom_protocol_tls13',
                     'TLS Protocol Version Is Below 1.3',
@@ -435,7 +450,7 @@ def evaluate_cbom_builtin(cbom):
                     {'role': '', 'automation': 'none', 'disruption': 'low'},
                 ))
             elif has_bounded_marker(text, CLASSICAL_KEX_MARKERS):
-                role, automation, disruption = _kex_remediation(comp)
+                role, automation, disruption, fix_text = _kex_remediation(comp, os_release)
                 findings.append(_cbom_finding(
                     'pqc_cbom_algorithm_kex',
                     'Key-Exchange Algorithm Is Classical Only',
@@ -443,9 +458,7 @@ def evaluate_cbom_builtin(cbom):
                     'Key-exchange algorithm assets must use ML-KEM or a hybrid '
                     'to resist quantum decryption. Classical-only KEX fails.',
                     'Confirm the algorithm family is ML-KEM or an ML-KEM hybrid.',
-                    'Enable ML-KEM hybrid KEX for the owning service. SSH is '
-                    'handled by pqc.ansible.remediate_sshd; nginx TLS by '
-                    'pqc.ansible.remediate_nginx_tls.',
+                    fix_text,
                     {'asset': name, 'asset_ref': ref, 'scanner_rule_id': 'pqc_cbom_algorithm_kex'},
                     {'role': role, 'automation': automation, 'disruption': disruption},
                 ))
@@ -463,15 +476,16 @@ def evaluate_cbom_builtin(cbom):
                     {'role': '', 'automation': 'none', 'disruption': 'low'},
                 ))
             else:
+                ssh_role, ssh_fix = ssh_kex_remediation(os_release)
                 findings.append(_cbom_finding(
                     'pqc_cbom_ssh_kex',
                     'SSH Protocol Offers No Post-Quantum Key Exchange',
                     'fail', 'high', 'SSH Configuration', ref,
                     'SSH must offer a post-quantum key exchange such as mlkem768x25519-sha256.',
                     'Run: sshd -T | grep kexalgorithms',
-                    'Prepend a supported PQC KEX algorithm. pqc.ansible.remediate_sshd does this.',
+                    ssh_fix,
                     {'asset': name, 'asset_ref': ref, 'scanner_rule_id': 'pqc_cbom_ssh_kex'},
-                    {'role': 'remediate_sshd', 'automation': 'ansible', 'disruption': 'low'},
+                    {'role': ssh_role, 'automation': 'ansible', 'disruption': 'low'},
                 ))
 
         if asset_type == 'certificate':
@@ -584,11 +598,8 @@ def _bom_property(cbom, name):
     return None
 
 
-def _crypto_policy_finding(cbom):
-    """Score rhel:crypto-policy:profile when the CBOM carries that property."""
-    profile = _bom_property(cbom, 'rhel:crypto-policy:profile')
-    if profile is None or str(profile).strip() == '':
-        return None
+def _cbom_os_release(cbom):
+    """Return an os-release dict from the CBOM properties this collection writes."""
     os_release = {}
     identity = _bom_property(cbom, 'rhel:os-release:id')
     version_id = _bom_property(cbom, 'rhel:os-release:version-id')
@@ -600,6 +611,15 @@ def _crypto_policy_finding(cbom):
         os_release['version_id'] = str(version_id)
     if id_like:
         os_release['id_like'] = str(id_like)
+    return os_release
+
+
+def _crypto_policy_finding(cbom):
+    """Score rhel:crypto-policy:profile when the CBOM carries that property."""
+    profile = _bom_property(cbom, 'rhel:crypto-policy:profile')
+    if profile is None or str(profile).strip() == '':
+        return None
+    os_release = _cbom_os_release(cbom)
     ready = crypto_policy_ready(str(profile), os_release)
     host_ref = (cbom.get('metadata') or {}).get('component', {}).get('name', '')
     if ready:
@@ -619,9 +639,9 @@ def _crypto_policy_finding(cbom):
         'Crypto-Policy Does Not Enable Post-Quantum Algorithms',
         'fail', 'low', 'System Configuration', host_ref,
         'The active crypto-policy must enable post-quantum algorithms. '
-        'Append the first installed module among PQC, PQ, and TEST-PQ.',
+        'Append the first installed module among PQ and TEST-PQ.',
         'Run: update-crypto-policies --show',
-        'Append PQC, PQ, or TEST-PQ to the active policy. '
+        'Append PQ, or TEST-PQ when that is the installed module, to the active policy. '
         'pqc.ansible.remediate_crypto_policy selects the module that is installed.',
         {'asset': str(profile), 'asset_ref': host_ref,
          'scanner_rule_id': 'pqc_cbom_crypto_policy'},

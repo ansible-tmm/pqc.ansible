@@ -1,20 +1,53 @@
 ---
+- name: Require operating-system facts before changing sshd
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.os_family is defined
+      - ansible_facts.os_family | length > 0
+    fail_msg: >-
+      ansible_facts.os_family is empty. Gather facts before
+      pqc.ansible.remediate_sshd.
+  tags:
+    - always
+
+- name: Leave SSH key exchange to the PQ subpolicy on Red Hat family hosts
+  when: ansible_facts.os_family == 'RedHat'
+  tags:
+    - always
+  block:
+    - name: Record that this operating system does not get an sshd drop-in
+      ansible.builtin.set_fact:
+        _sshd_pqc_skipped: true
+        _sshd_skip_reason: >-
+          {{ ansible_facts.distribution | default(ansible_facts.os_family) }}
+          takes SSH key exchange from the system crypto-policy.
+          remediate_sshd does not write a KexAlgorithms drop-in.
+          On this operating system the PQ subpolicy is the SSH control.
+
+    - name: Explain why SSH was not changed
+      ansible.builtin.debug:
+        msg: "{{ _sshd_skip_reason }}"
+
 - name: Assess current SSH configuration
+  when: ansible_facts.os_family != 'RedHat'
   ansible.builtin.import_tasks: assess.yml
   tags:
     - remediate_sshd_assess
 
-- name: Apply PQC SSH configuration
+- name: Apply post-quantum SSH configuration
+  when:
+    - ansible_facts.os_family != 'RedHat'
+    - not (remediate_sshd_dry_run | bool)
   ansible.builtin.import_tasks: configure.yml
-  when: not (remediate_sshd_dry_run | bool)
   tags:
     - remediate_sshd_configure
 
 - name: Regenerate SSH host keys
-  ansible.builtin.import_tasks: host_keys.yml
   when:
+    - ansible_facts.os_family != 'RedHat'
     - remediate_sshd_regenerate_host_keys
     - not (remediate_sshd_dry_run | bool)
+  ansible.builtin.import_tasks: host_keys.yml
   tags:
     - remediate_sshd_host_keys
 
@@ -23,6 +56,7 @@
     pqc_remediation_sshd:
       state: "{{ _state | trim }}"
       kex_first: "{{ _available_pqc_kex | default([]) | first | default('') }}"
+      skip_reason: "{{ _sshd_skip_reason | default('') }}"
   vars:
     _state: >-
       {% if _sshd_pqc_skipped | default(true) | bool %}skipped
