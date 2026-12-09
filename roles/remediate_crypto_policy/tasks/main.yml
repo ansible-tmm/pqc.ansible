@@ -15,9 +15,19 @@
     pqc_remediation_crypto:
       state: "{{ _state | trim }}"
       target: "{{ _target_policy | default('') }}"
+      restarted_services: "{{ _restarted }}"
+      pending_restart: "{{ _pending }}"
   vars:
     _state: >-
       {% if _crypto_policy_action | default('') != 'apply' %}skipped
       {% elif remediate_crypto_dry_run | bool %}dry_run
       {% else %}applied
       {% endif %}
+    _pending_change: "{{ _state | trim in ['applied', 'dry_run'] }}"
+    _restarted: "{{ remediate_crypto_restart_services if (_state | trim == 'applied') else [] }}"
+    _pending: >-
+      {{
+        'Only restarted services use the new crypto-policy. httpd, nginx, and other long-running consumers still need a restart.'
+        if (_pending_change | bool)
+        else ''
+      }}

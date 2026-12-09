@@ -2,9 +2,9 @@ argument_specs:
   main:
     short_description: Additive remediation for the nist-ir-8547-high-impact profile
     description:
-      - Appends the PQ crypto-policy subpolicy when PQ.pmod or TEST-PQ.pmod is installed.
-      - Writes an sshd key-exchange drop-in only on hosts outside the Red Hat family.
-      - Sets nginx to TLS 1.3 and hybrid groups when nginx is installed.
+      - Appends the PQ crypto-policy subpolicy when PQ.pmod or TEST-PQ.pmod is installed, then restarts sshd.
+      - Writes an sshd key-exchange drop-in only when update-crypto-policies is absent.
+      - Writes nginx TLS 1.3 and hybrid groups only when crypto-policies are absent and OpenSSL advertises a hybrid group.
       - Does not change certificates or other TLS services.
     options:
       pqc_safe_dry_run:

@@ -91,6 +91,7 @@
     available_modules: "{{ _installed_pqc_modules }}"
     module_order: "{{ remediate_crypto_policy_subpolicies }}"
     fips_enabled: "{{ 'is enabled' in (_fips_status.stdout | default('')) }}"
+    allow_fips: "{{ remediate_crypto_allow_fips | bool }}"
   register: _policy_choice
 
 - name: Assess PQC readiness

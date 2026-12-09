@@ -4,7 +4,8 @@ authority: >-
   NIST IR 8547 (final, October 2026). Quantum-vulnerable public-key
   algorithms are deprecated after 2030 and disallowed after 2035.
   The report is informative. A public-key algorithm passes when its
-  name is a post-quantum algorithm.
+  name is ML-KEM, ML-DSA, or SLH-DSA, including a hybrid such as
+  X25519MLKEM768. sntrup does not pass.
 scope:
   groups:
     - all
@@ -29,7 +30,7 @@ controls:
         - signature
         - pke
     satisfied_when:
-      pqc_algorithm: true
+      name_matches: '(?i)ml-?kem|ml-?dsa|slh-?dsa'
     if_unsatisfied:
       now: acceptable
       deprecate: deprecated

@@ -17,6 +17,11 @@
         mode: preserve
       when: remediate_sshd_backup | bool
 
+    - name: Remove the previous SSH PQC drop-in
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/50-pqc-hardening.conf
+        state: absent
+
     - name: Deploy PQC SSH KEX drop-in
       ansible.builtin.copy:
         content: |
@@ -32,7 +37,7 @@
           {% if remediate_sshd_manage_macs | bool %}
           MACs {{ remediate_sshd_macs | join(',') }}
           {% endif %}
-        dest: /etc/ssh/sshd_config.d/50-pqc-hardening.conf
+        dest: /etc/ssh/sshd_config.d/10-pqc-kex.conf
         owner: root
         group: root
         mode: "0600"
@@ -66,7 +71,7 @@
   rescue:
     - name: Remove invalid SSH PQC drop-in
       ansible.builtin.file:
-        path: /etc/ssh/sshd_config.d/50-pqc-hardening.conf
+        path: /etc/ssh/sshd_config.d/10-pqc-kex.conf
         state: absent
       when:
         - _sshd_test is defined
@@ -78,7 +83,7 @@
         msg: >-
           SSH PQC drop-in was not left in place.
           {% if _sshd_test is defined and _sshd_test.rc is defined and _sshd_test.rc != 0 %}
-          sshd -t failed and /etc/ssh/sshd_config.d/50-pqc-hardening.conf was removed.
+          sshd -t failed and /etc/ssh/sshd_config.d/10-pqc-kex.conf was removed.
           {% else %}
           The drop-in task failed before validation.
           {% endif %}

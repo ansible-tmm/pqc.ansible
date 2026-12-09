@@ -31,7 +31,7 @@ controls:
         - kem
         - key-agree
     satisfied_when:
-      pqc_algorithm: true
+      name_matches: '(?i)ml-?kem|ml-?dsa|slh-?dsa'
     if_unsatisfied:
       now: acceptable
       key_establishment: disallowed
@@ -45,7 +45,7 @@ controls:
       primitive:
         - signature
     satisfied_when:
-      pqc_algorithm: true
+      name_matches: '(?i)ml-?kem|ml-?dsa|slh-?dsa'
     if_unsatisfied:
       now: acceptable
       signatures: disallowed

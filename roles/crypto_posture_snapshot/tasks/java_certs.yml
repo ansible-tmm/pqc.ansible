@@ -4,13 +4,38 @@
     pqc_java_certificates: []
   when: pqc_collect_java_certs | bool
 
+- name: Stat candidate Java trust stores
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ ([pqc_java_cacerts] + pqc_java_cacerts_extra) | unique }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_java_store_stats
+  when: pqc_collect_java_certs | bool
+
+- name: Choose the first Java trust store that exists
+  ansible.builtin.set_fact:
+    _pqc_java_cacerts_selected: "{{ _selected }}"
+    _pqc_java_store_found: "{{ (_existing | length) > 0 }}"
+  vars:
+    _existing: >-
+      {{
+        _pqc_java_store_stats.results | default([])
+        | selectattr('stat.exists', 'defined')
+        | selectattr('stat.exists')
+        | map(attribute='item')
+        | list
+      }}
+    _selected: "{{ _existing[0] if (_existing | length) > 0 else pqc_java_cacerts }}"
+  when: pqc_collect_java_certs | bool
+
 - name: List certificates in the Java trust store
   ansible.builtin.command:
     argv:
       - keytool
       - -list
       - -keystore
-      - "{{ pqc_java_cacerts }}"
+      - "{{ _pqc_java_cacerts_selected }}"
       - -storepass
       - "{{ pqc_java_storepass }}"
       - -v
@@ -18,11 +43,13 @@
   no_log: true
   changed_when: false
   failed_when: false
-  when: pqc_collect_java_certs | bool
+  when:
+    - pqc_collect_java_certs | bool
+    - _pqc_java_store_found | bool
 
 - name: Record Java trust-store certificates
   ansible.builtin.set_fact:
-    pqc_java_certificates: "{{ _pqc_java_list.stdout | default('') | pqc.ansible.keytool_certificate_records(pqc_java_cacerts) }}"
+    pqc_java_certificates: "{{ _pqc_java_list.stdout | default('') | pqc.ansible.keytool_certificate_records(_pqc_java_cacerts_selected) }}"
   when:
     - pqc_collect_java_certs | bool
     - _pqc_java_list.rc | default(1) == 0

@@ -14,6 +14,8 @@ remediate_nginx_enable_hsts: false
 remediate_nginx_enable_stapling: false
 
 # PQC TLS configuration for nginx (OpenSSL 3.5+)
+# ssl_protocols is written only when remediate_nginx_force_tls13 is true.
+remediate_nginx_force_tls13: false
 remediate_nginx_ssl_protocols: TLSv1.3
 remediate_nginx_ssl_prefer_server_ciphers: true
 remediate_nginx_ssl_ecdh_curve: "X25519MLKEM768:X25519:secp384r1"

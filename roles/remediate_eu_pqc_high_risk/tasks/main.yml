@@ -1,4 +1,4 @@
-- name: Prepend a hybrid SSH key exchange on non-Red Hat systems
+- name: Prepend a hybrid SSH key exchange when crypto-policies are absent
   ansible.builtin.include_role:
     name: pqc.ansible.remediate_sshd
   vars:
@@ -15,8 +15,7 @@
     remediate_nginx_replace_certs: false
     remediate_nginx_enable_hsts: false
     remediate_nginx_enable_stapling: false
-    remediate_nginx_ssl_protocols: TLSv1.3
-    remediate_nginx_ssl_ecdh_curve: "X25519MLKEM768:X25519:secp384r1"
+    remediate_nginx_force_tls13: false
     remediate_nginx_dry_run: "{{ pqc_safe_dry_run | bool }}"
 
 - name: Record the EU high-risk safe remediation
@@ -25,13 +24,13 @@
       profile: eu-pqc-high-risk
       dry_run: "{{ pqc_safe_dry_run | bool }}"
       applied:
-        - sshd key-exchange drop-in on hosts outside the Red Hat family
-        - nginx hybrid groups when nginx is installed
+        - sshd key-exchange drop-in only when update-crypto-policies is absent
+        - nginx hybrid groups only when crypto-policies are absent and OpenSSL advertises one
       manual:
         - signatures
         - firmware-update evidence
         - classical key agreement left in place
-        - SSH key exchange on Red Hat family hosts. The PQ subpolicy owns it, and this profile does not apply that subpolicy
+        - SSH on hosts with update-crypto-policies. RHEL 9.7 PQ does not add OpenSSH ML-KEM; that starts in RHEL 9.8. This profile does not apply the subpolicy
 
 - name: Show the EU high-risk safe remediation
   ansible.builtin.debug:

@@ -1,6 +1,7 @@
 ---
-# Post-quantum SSH key exchange for operating systems that do not use RHEL crypto-policies.
-# On the Red Hat family, the PQ subpolicy sets this and the role writes nothing.
+# Post-quantum SSH key exchange for hosts without update-crypto-policies.
+# When that tool is installed, the role writes nothing. RHEL 9.7 PQ does not
+# add OpenSSH ML-KEM; that starts in RHEL 9.8. RHEL 10.1 includes it already.
 remediate_sshd_kex_algorithms:
   - mlkem768x25519-sha256
   - sntrup761x25519-sha512@openssh.com

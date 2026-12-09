@@ -3,7 +3,9 @@ argument_specs:
   main:
     short_description: Harden nginx TLS with PQC key exchange
     description:
-      - Configures nginx TLS protocols and key-exchange groups.
+      - On hosts with update-crypto-policies, nginx follows that policy and this role writes nothing.
+      - Elsewhere, writes key-exchange groups only when OpenSSL advertises a hybrid group from the configured list.
+      - Writes ssl_protocols only when remediate_nginx_force_tls13 is true.
       - Certificate replacement is off unless remediate_nginx_replace_certs is true.
     options:
       vault_addr:
@@ -14,10 +16,19 @@ argument_specs:
         type: str
         default: pqc-nginx
         description: Vault PKI role for nginx certificates.
+      remediate_nginx_force_tls13:
+        type: bool
+        default: false
+        description: >-
+          Write ssl_protocols from remediate_nginx_ssl_protocols.
+          Leave false so the crypto-policy or the existing nginx configuration
+          keeps the protocol list. The high-impact role sets this true.
       remediate_nginx_ssl_protocols:
         type: str
         default: TLSv1.3
-        description: Allowed TLS protocol versions for nginx.
+        description: >-
+          TLS protocol list written only when remediate_nginx_force_tls13 is true
+          and a hybrid group is advertised.
       remediate_nginx_ssl_ecdh_curve:
         type: str
         default: "X25519MLKEM768:X25519:secp384r1"

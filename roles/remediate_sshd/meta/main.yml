@@ -3,9 +3,10 @@ galaxy_info:
   role_name: remediate_sshd
   author: Nuno Martins (@nunom11)
   description: >
-    Prepend a post-quantum SSH key exchange on operating systems that do not
-    use RHEL crypto-policies. On RHEL and the rest of the Red Hat family, SSH
-    key exchange comes from the PQ subpolicy and this role writes nothing.
+    Prepend a post-quantum SSH key exchange when update-crypto-policies is
+    absent. When that tool is installed, this role writes nothing. RHEL 9.7
+    PQ enables hybrid TLS and does not add OpenSSH ML-KEM. That starts in
+    RHEL 9.8. RHEL 10.1 already includes it in the predefined policies.
   license: MIT
   min_ansible_version: "2.14"
   platforms:
