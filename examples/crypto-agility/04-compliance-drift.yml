@@ -1,0 +1,28 @@
+---
+# Continuous compliance and drift.
+#
+# Milestone check. This pair does not fail the job. Qualify one saved
+# CBOM twice. The second date is the NIST IR 8547 disallow milestone:
+#
+#   ansible-playbook playbooks/qualify_profile.yml \
+#     -e pqc_profile=nist-ir-8547 \
+#     -e pqc_cbom_file=/tmp/pqc-reports/<host>.cbom.json
+#   ansible-playbook playbooks/qualify_profile.yml \
+#     -e pqc_profile=nist-ir-8547 \
+#     -e pqc_cbom_file=/tmp/pqc-reports/<host>.cbom.json \
+#     -e pqc_as_of=2036-01-01
+#
+# Configuration drift. Copy the report directory before the second
+# scan. compare_posture reads profile-report.json and *.cbom.json
+# inside each directory. It ignores the absolute cbom_file path stored
+# in the report.
+#
+#   cp -a /tmp/pqc-reports /tmp/pqc-reports-baseline
+#   ansible-playbook examples/crypto-agility/01-discovery-inventory.yml \
+#     -i examples/crypto-agility/inventory.yml
+#   ansible-playbook examples/crypto-agility/04-compliance-drift.yml \
+#     -e pqc_baseline_dir=/tmp/pqc-reports-baseline \
+#     -e pqc_current_dir=/tmp/pqc-reports
+
+- name: Compare posture with the baseline
+  import_playbook: ../../playbooks/compare_posture.yml

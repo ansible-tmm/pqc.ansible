@@ -8,6 +8,9 @@
 #   pqc_profiles: profile ids. A JSON list or a comma-separated string.
 #                 Default is the six profiles shipped in profiles/.
 #   pqc_as_of: ISO date used for every profile. Omitted means each CBOM timestamp.
+#   pqc_write_asset_report: when true, also write
+#                           <pqc_report_dir>/remediation/<hostname>.json from
+#                           the same scan. Default is false.
 #   pqc_report_host: inventory hostname that serves the finished report.
 #                    That host is not scanned. nginx listens on
 #                    pqc_report_server_port (default 8080) and serves
@@ -85,6 +88,22 @@
               ({{ pqc_normalized.summary.pass }} pass /
               {{ pqc_normalized.summary.fail }} fail).
               CBOM {{ pqc_report_dir }}/{{ pqc_cbom_stem }}.cbom.json
+
+        - name: Write the scanned-asset report
+          when: pqc_write_asset_report | bool
+          ansible.builtin.include_role:
+            name: pqc.ansible.report_scanned_assets
+          vars:
+            pqc_asset_report_dir: "{{ pqc_report_dir }}/remediation"
+
+        - name: Show the scanned-asset report
+          when: pqc_write_asset_report | bool
+          ansible.builtin.debug:
+            msg: >-
+              {{ inventory_hostname }} wrote
+              {{ pqc_asset_report.summary.manual }} manual items and
+              {{ pqc_asset_report.summary.deploy }} roles to review at
+              {{ pqc_report_dir }}/remediation/{{ pqc_asset_report_file }}
 
 - name: Judge the CBOMs and write the profile report
   hosts: localhost

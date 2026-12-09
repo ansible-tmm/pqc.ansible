@@ -1,0 +1,171 @@
+---
+# Compare a saved posture with a later one. The play does not change a host.
+#
+# Extra vars:
+#   pqc_baseline_dir: directory that holds the earlier profile-report.json
+#                     and *.cbom.json files
+#   pqc_current_dir: directory that holds the later report and CBOMs
+#
+# Pairing uses the CBOM filename. The absolute cbom_file path inside the
+# fleet report is ignored, because a copied baseline directory still
+# contains the original path.
+#
+# The play writes <pqc_current_dir>/drift.json. It fails when drift is
+# not empty. A host or CBOM that exists in only one directory is recorded
+# and does not fail the job.
+#
+#   ansible-playbook playbooks/compare_posture.yml \
+#     -e pqc_baseline_dir=/tmp/pqc-reports-baseline \
+#     -e pqc_current_dir=/tmp/pqc-reports
+
+- name: Compare cryptographic posture with a baseline
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Require the baseline and current report directories
+      ansible.builtin.assert:
+        that:
+          - pqc_baseline_dir is defined
+          - pqc_baseline_dir | length > 0
+          - pqc_current_dir is defined
+          - pqc_current_dir | length > 0
+        fail_msg: >-
+          Set pqc_baseline_dir and pqc_current_dir to directories that
+          each contain profile-report.json.
+
+    - name: Stat the report directories
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ pqc_baseline_dir }}"
+        - "{{ pqc_current_dir }}"
+      register: pqc_dir_stats
+
+    - name: Require both report directories
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.isdir
+        fail_msg: "Report directory does not exist: {{ item.item }}"
+      loop: "{{ pqc_dir_stats.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Stat the fleet reports
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ pqc_baseline_dir }}/profile-report.json"
+        - "{{ pqc_current_dir }}/profile-report.json"
+      register: pqc_report_stats
+
+    - name: Require both fleet reports
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.isreg
+        fail_msg: "Missing fleet report {{ item.item }}"
+      loop: "{{ pqc_report_stats.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Read the baseline fleet report
+      ansible.builtin.set_fact:
+        pqc_baseline_report: >-
+          {{
+            lookup('file', pqc_baseline_dir ~ '/profile-report.json')
+            | from_json
+          }}
+
+    - name: Read the current fleet report
+      ansible.builtin.set_fact:
+        pqc_current_report: >-
+          {{
+            lookup('file', pqc_current_dir ~ '/profile-report.json')
+            | from_json
+          }}
+
+    - name: Find baseline CBOM files
+      ansible.builtin.find:
+        paths: "{{ pqc_baseline_dir }}"
+        patterns: '*.cbom.json'
+        recurse: false
+        file_type: file
+      register: pqc_baseline_cbom_files
+
+    - name: Find current CBOM files
+      ansible.builtin.find:
+        paths: "{{ pqc_current_dir }}"
+        patterns: '*.cbom.json'
+        recurse: false
+        file_type: file
+      register: pqc_current_cbom_files
+
+    - name: Start the CBOM maps empty
+      ansible.builtin.set_fact:
+        pqc_baseline_cboms: {}
+        pqc_current_cboms: {}
+
+    - name: Load baseline CBOM files
+      ansible.builtin.set_fact:
+        pqc_baseline_cboms: "{{ pqc_baseline_cboms | combine(_pqc_one_cbom) }}"
+      vars:
+        _pqc_one_cbom: >-
+          {{
+            {
+              item.path | basename: lookup('file', item.path) | from_json
+            }
+          }}
+      loop: "{{ pqc_baseline_cbom_files.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+
+    - name: Load current CBOM files
+      ansible.builtin.set_fact:
+        pqc_current_cboms: "{{ pqc_current_cboms | combine(_pqc_one_cbom) }}"
+      vars:
+        _pqc_one_cbom: >-
+          {{
+            {
+              item.path | basename: lookup('file', item.path) | from_json
+            }
+          }}
+      loop: "{{ pqc_current_cbom_files.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+
+    - name: Compare the baseline with the current posture
+      ansible.builtin.set_fact:
+        pqc_posture_drift: >-
+          {{
+            pqc_baseline_report | pqc.ansible.compare_posture(
+              pqc_current_report,
+              pqc_baseline_cboms,
+              pqc_current_cboms
+            )
+          }}
+
+    - name: Write the drift report
+      ansible.builtin.copy:
+        dest: "{{ pqc_current_dir }}/drift.json"
+        mode: "0644"
+        content: "{{ pqc_posture_drift | to_nice_json }}\n"
+      changed_when: false
+
+    - name: Show the drift summary
+      ansible.builtin.debug:
+        msg: >-
+          {{ pqc_posture_drift.drift | length }} drift item(s),
+          {{ pqc_posture_drift.unmatched_hosts | length }} host(s) only in one directory,
+          {{ pqc_posture_drift.unmatched_cboms | length }} CBOM(s) only in one directory.
+          Report {{ pqc_current_dir }}/drift.json
+
+    - name: Fail when posture drifted
+      ansible.builtin.assert:
+        that:
+          - pqc_posture_drift.drift | length == 0
+        fail_msg: >-
+          {{ pqc_posture_drift.drift | length }} drift item(s).
+          See {{ pqc_current_dir }}/drift.json

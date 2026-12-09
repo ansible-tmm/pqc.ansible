@@ -1,0 +1,30 @@
+---
+# Copy to inventory.yml in this directory before running the examples.
+# group_vars/all.yml next to that file supplies the demo defaults.
+#
+# report.example.com is in all, so the scan includes it until
+# pqc_report_host is set to that inventory hostname.
+all:
+  hosts:
+    rhel01.example.com:
+    rhel02.example.com:
+    report.example.com:
+  children:
+    high-impact:
+      hosts:
+        rhel01.example.com:
+    hva:
+      hosts:
+        rhel01.example.com:
+    finance:
+      hosts:
+        rhel02.example.com:
+    critical-infrastructure:
+      hosts:
+        rhel02.example.com:
+    cardholder:
+      hosts:
+        rhel02.example.com:
+    pci:
+      hosts:
+        rhel02.example.com:

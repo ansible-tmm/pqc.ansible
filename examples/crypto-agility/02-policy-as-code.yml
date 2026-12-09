@@ -1,0 +1,26 @@
+---
+# Crypto policy as code.
+#
+# profiles/nist-ir-8547.yml is the rulebook. This play imports
+# playbooks/remediate_framework.yml. The demo inventory sets
+# pqc_safe_dry_run: true, so the first run does not change the host.
+#
+#   ansible-playbook examples/crypto-agility/02-policy-as-code.yml \
+#     -i examples/crypto-agility/inventory.yml
+#
+# Apply the PQ subpolicy, then scan again:
+#
+#   ansible-playbook examples/crypto-agility/02-policy-as-code.yml \
+#     -i examples/crypto-agility/inventory.yml \
+#     -e pqc_safe_dry_run=false
+#   ansible-playbook examples/crypto-agility/01-discovery-inventory.yml \
+#     -i examples/crypto-agility/inventory.yml
+#
+# On RHEL 9.7+ or 10.1 the change is the :PQ subpolicy and an sshd
+# restart. nginx groups and the SSH drop-in are written only when
+# update-crypto-policies is absent. Classical certificates stay in the
+# CBOM, so the verdict can remain deny or deprecated after :PQ is
+# applied. cnsa-2.0 and pci-dss-12.3.3 do not change the host.
+
+- name: Apply the crypto-policy rulebook
+  import_playbook: ../../playbooks/remediate_framework.yml

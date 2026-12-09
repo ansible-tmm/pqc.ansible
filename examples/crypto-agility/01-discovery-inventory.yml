@@ -1,0 +1,15 @@
+---
+# Discovery and inventory.
+#
+# pci-dss-12.3.3 checks that the CBOM exists, TLS cipher suites are
+# recorded, and the CBOM is under 365 days old. nist-ir-8547 judges
+# the algorithms in that same inventory. pqc_write_asset_report writes
+# remediation/<hostname>.json from this scan.
+#
+#   cp examples/crypto-agility/inventory.yml.example \
+#     examples/crypto-agility/inventory.yml
+#   ansible-playbook examples/crypto-agility/01-discovery-inventory.yml \
+#     -i examples/crypto-agility/inventory.yml
+
+- name: Discover cryptographic inventory
+  import_playbook: ../../playbooks/discover_and_qualify.yml

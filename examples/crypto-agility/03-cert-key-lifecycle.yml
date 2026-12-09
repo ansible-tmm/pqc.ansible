@@ -1,0 +1,21 @@
+---
+# Cert and key lifecycle.
+#
+# Vault issues one classical certificate to the vault_cert_dest_cert and
+# vault_cert_dest_key paths. A later discovery scan shows that
+# certificate and does not clear the PQC certificate result. Vault is
+# still a classical CA.
+#
+# The manual backlog is the manual list in
+# <pqc_report_dir>/remediation/<hostname>.json from the discovery
+# example: service certificates, private keys, keystores, IdM,
+# certmonger, directory certificates, and DNSSEC keys.
+#
+#   ansible-playbook examples/crypto-agility/03-cert-key-lifecycle.yml \
+#     -i examples/crypto-agility/inventory.yml \
+#     -e vault_addr=https://vault.example.com:8200 \
+#     -e vault_token=<token> \
+#     -e vault_cert_common_name=host.example.com
+
+- name: Issue one classical certificate
+  import_playbook: ../../playbooks/issue_certificate.yml

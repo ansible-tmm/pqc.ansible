@@ -22,6 +22,9 @@ from ansible_collections.pqc.ansible.plugins.module_utils.pqc_certs import (
     openssl_public_key_record,
     tls_identity_pairs,
 )
+from ansible_collections.pqc.ansible.plugins.module_utils.pqc_drift import (
+    compare_posture,
+)
 from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     algorithm_posture,
     strongest_posture,
@@ -48,4 +51,5 @@ class FilterModule(object):
             'dirsrv_nss_databases': dirsrv_nss_databases,
             'dnssec_public_key': dnssec_public_key,
             'asset_remediation_report': asset_remediation_report,
+            'compare_posture': compare_posture,
         }

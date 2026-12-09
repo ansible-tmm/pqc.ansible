@@ -26,3 +26,7 @@
       - pqc_profiles | length > 0
     fail_msg: >-
       Pass pqc_profiles as a JSON list or a comma-separated list of profile ids.
+
+- name: Leave the asset report off unless it was requested
+  ansible.builtin.set_fact:
+    pqc_write_asset_report: "{{ pqc_write_asset_report | default(false) | bool }}"
