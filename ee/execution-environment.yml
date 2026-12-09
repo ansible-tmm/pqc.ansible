@@ -8,13 +8,13 @@
 #   podman push pqc-ansible-ee:latest quay.io/your-org/pqc-ansible-ee:latest
 #
 # PQC discovery uses native OS tools (openssl, ssh-keygen, ss, update-crypto-policies)
-# that are already present on RHEL targets. The EE needs the collection dependencies
-# and the pqc.ansible collection itself.
+# that are already present on RHEL targets. This EE installs ee/requirements.yml:
+# pqc.ansible and certified ansible.posix (report-host firewall).
 #
-# Windows discovery (crypto_posture_snapshot_windows) connects over WinRM via
-# the ansible.windows collection, whose winrm connection plugin requires
-# pywinrm to be importable in this EE -- without it, every task against a
-# WinRM-connected host fails with "winrm or requests is not installed".
+# Windows discovery, nginx certificate inspection, and Vault are not in this
+# image. Copy the needed rows from ee/requirements-optional.yml into
+# requirements.yml. Windows also needs pywinrm. Vault roles also need hvac.
+# Without pywinrm, a WinRM task fails with "winrm or requests is not installed".
 
 version: 3
 
@@ -37,9 +37,7 @@ dependencies:
     package_system: python3.12
     python_path: /usr/bin/python3.12
   galaxy: requirements.yml
-  python:
-    - hvac>=2.1.0
-    - pywinrm>=0.4.3
+  python: []
   system: []
 
 additional_build_steps:
@@ -58,12 +56,8 @@ additional_build_steps:
       "import OpenSSL; print('pyOpenSSL:', OpenSSL.__version__)"
       2>/dev/null || echo 'pyOpenSSL: not installed (optional)'
     - >-
-      RUN python3 -c
-      "import winrm; print('pywinrm:', winrm.__version__)"
-      2>/dev/null || echo 'pywinrm: not installed (required for Windows discovery)'
-    - >-
       RUN ansible-galaxy collection list pqc.ansible
       2>/dev/null || echo 'Collection: install via requirements.yml'
     - >-
-      RUN ansible-galaxy collection list ansible.windows
+      RUN ansible-galaxy collection list ansible.posix
       2>/dev/null || echo 'Collection: install via requirements.yml'

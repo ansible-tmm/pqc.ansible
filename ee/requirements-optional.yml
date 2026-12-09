@@ -1,0 +1,20 @@
+---
+# Catalog of collections this image does not install. Copy one row into
+# ee/requirements.yml for the feature you are turning on. Copying this whole
+# file installs all of them. galaxy.yml installs none of them.
+#
+# ansible.windows: crypto_posture_snapshot_windows. Also install pywinrm.
+#   playbooks/discover_and_qualify.yml does not call that role.
+# community.crypto: set pqc_collect_nginx_certs to true, or run certificate
+#   issuance. There is no certified replacement.
+# community.hashi_vault: Vault issue and PKI roles. Also install hvac.
+# community.general: vault_deploy only.
+collections:
+  - name: ansible.windows
+    version: ">=2.0.0"
+  - name: community.crypto
+    version: ">=2.0.0"
+  - name: community.hashi_vault
+    version: ">=6.0.0"
+  - name: community.general
+    version: ">=5.0.0"
