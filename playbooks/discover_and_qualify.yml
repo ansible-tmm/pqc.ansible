@@ -197,7 +197,7 @@
         per_host: false
 
 - name: Publish the fleet report
-  hosts: "{{ pqc_report_host | default([]) }}"
+  hosts: "{{ pqc_report_host | default([], true) }}"
   become: true
   gather_facts: false
 
