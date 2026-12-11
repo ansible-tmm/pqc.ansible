@@ -79,6 +79,8 @@
             crypto_report: "{{ pqc_crypto_report }}"
             output_file: "{{ pqc_report_dir }}/{{ pqc_cbom_stem }}.cbom.json"
           delegate_to: localhost
+          become: false
+          changed_when: false
 
         - name: Show the readiness score
           ansible.builtin.debug:
