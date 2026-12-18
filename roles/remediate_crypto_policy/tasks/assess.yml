@@ -1,9 +1,15 @@
 ---
+- name: Detect update-crypto-policies
+  ansible.builtin.stat:
+    path: /usr/bin/update-crypto-policies
+  register: _crypto_policy_tool
+
 - name: Get current crypto policy
   ansible.builtin.command:
     cmd: update-crypto-policies --show
   register: _current_crypto_policy
   changed_when: false
+  when: _crypto_policy_tool.stat.exists | default(false)
 
 - name: Check FIPS mode status
   ansible.builtin.command:
@@ -86,13 +92,25 @@
 
 - name: Select the crypto-policy this host can apply
   pqc.ansible.select_crypto_policy:
-    profile: "{{ _current_crypto_policy.stdout | trim }}"
+    profile: "{{ _current_crypto_policy.stdout | default('') | trim }}"
     os_release: "{{ _crypto_os_release }}"
     available_modules: "{{ _installed_pqc_modules }}"
     module_order: "{{ remediate_crypto_policy_subpolicies }}"
     fips_enabled: "{{ 'is enabled' in (_fips_status.stdout | default('')) }}"
     allow_fips: "{{ remediate_crypto_allow_fips | bool }}"
   register: _policy_choice
+  when: _crypto_policy_tool.stat.exists | default(false)
+
+- name: Record unavailable crypto-policy tool
+  ansible.builtin.set_fact:
+    _policy_choice:
+      action: skip
+      target: ''
+      module: ''
+      skip_reason: >-
+        update-crypto-policies is not installed; crypto-policy is not managed
+        by this role.
+  when: not (_crypto_policy_tool.stat.exists | default(false))
 
 - name: Assess PQC readiness
   ansible.builtin.set_fact:
@@ -100,11 +118,11 @@
     _target_policy: "{{ _policy_choice.target }}"
     _crypto_policy_action: "{{ _policy_choice.action }}"
     _crypto_assessment:
-      current_policy: "{{ _current_crypto_policy.stdout | trim }}"
+      current_policy: "{{ _current_crypto_policy.stdout | default('') | trim }}"
       fips_enabled: "{{ 'is enabled' in (_fips_status.stdout | default('')) }}"
       openssl_version: "{{ _openssl_version.stdout | trim }}"
       mlkem_available: "{{ (_openssl_tls_groups.stdout | default('')) is regex('(?i)mlkem|sntrup|kyber') }}"
-      policy_needs_update: "{{ _policy_choice.action == 'apply' and (_current_crypto_policy.stdout | trim) != _policy_choice.target }}"
+      policy_needs_update: "{{ _policy_choice.action == 'apply' and (_current_crypto_policy.stdout | default('') | trim) != _policy_choice.target }}"
       target_policy: "{{ _policy_choice.target }}"
       module: "{{ _policy_choice.module }}"
 

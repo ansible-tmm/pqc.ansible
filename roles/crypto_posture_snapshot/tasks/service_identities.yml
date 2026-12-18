@@ -84,6 +84,7 @@
     {{
       _pqc_identity_stats.results | default([])
       | selectattr('stat', 'defined')
+      | selectattr('stat.isdir', 'defined')
       | selectattr('stat.isdir', 'equalto', true)
       | map(attribute='item')
       | list
@@ -98,6 +99,7 @@
     - >-
       (_pqc_identity_stats.results | default([])
       | selectattr('stat', 'defined')
+      | selectattr('stat.isdir', 'defined')
       | selectattr('stat.isdir', 'equalto', true)
       | map(attribute='item')
       | list
