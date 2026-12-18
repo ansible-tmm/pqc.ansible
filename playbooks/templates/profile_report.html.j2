@@ -59,8 +59,40 @@
         .badge.pqc_only { background: var(--rh-green-500); color: var(--rh-white); }
         .note { color: var(--rh-gray-600); font-size: 0.82rem; margin: 6px 0 10px; }
         .decision { background: var(--rh-white); border-radius: 6px; padding: 14px 16px 8px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        .inventory-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 14px 0; }
+        .inventory-controls label { display: grid; gap: 4px; font-size: 0.78rem; font-weight: 700; }
+        .inventory-controls input, .inventory-controls select { padding: 8px; border: 1px solid var(--rh-gray-300); border-radius: 4px; background: var(--rh-white); color: var(--rh-black); font: inherit; }
+        .inventory-controls input { min-width: 220px; }
+        .inventory-count { color: var(--rh-gray-600); font-size: 0.82rem; margin-left: auto; }
+        .inventory-head, .endpoint summary { display: grid; grid-template-columns: minmax(160px, 2fr) minmax(170px, 2fr) 90px 105px 65px; gap: 10px; align-items: center; }
+        .inventory-head { padding: 8px 14px 8px 30px; background: var(--rh-black); color: var(--rh-white); font-size: 0.7rem; text-transform: uppercase; }
+        .endpoint { background: var(--rh-white); border-bottom: 1px solid var(--rh-gray-200); }
+        .endpoint summary { position: relative; padding: 10px 14px 10px 30px; cursor: pointer; list-style: none; }
+        .endpoint summary::-webkit-details-marker { display: none; }
+        .endpoint summary::before { content: '▸'; position: absolute; left: 12px; }
+        .endpoint[open] summary::before { content: '▾'; }
+        .endpoint summary:hover, .endpoint summary:focus-visible { background: var(--rh-gray-100); }
+        .endpoint-detail { padding: 14px 20px 4px; border-top: 1px solid var(--rh-gray-200); }
+        .os-mark { display: inline-block; min-width: 30px; padding: 2px 3px; margin-right: 6px; border-radius: 3px; text-align: center; font-size: 0.65rem; font-weight: 700; color: var(--rh-white); background: var(--rh-gray-500); }
+        .os-mark.rhel { background: var(--rh-red); }
+        .os-mark.sles { background: var(--rh-green-500); }
+        .os-mark.ubuntu { background: var(--rh-orange-700); }
+        .empty { background: var(--rh-white); padding: 16px; color: var(--rh-gray-600); }
+        [hidden] { display: none !important; }
         footer { text-align: center; color: var(--rh-gray-500); font-size: 0.72rem; padding: 20px 32px 28px; }
-        @media print { body { background: var(--rh-white); } .card, table, .decision { box-shadow: none; } }
+        @media (max-width: 750px) {
+            .topbar .inner, .hero .inner, .container { padding-left: 16px; padding-right: 16px; }
+            .inventory-head { display: none; }
+            .endpoint summary { grid-template-columns: 1fr 1fr; }
+            .endpoint summary span:first-child { grid-column: 1 / -1; }
+            .inventory-count { width: 100%; }
+        }
+        @media print {
+            body { background: var(--rh-white); }
+            .card, table, .decision { box-shadow: none; }
+            .inventory-controls, .inventory-head { display: none; }
+            .endpoint { break-inside: avoid; }
+        }
     </style>
 </head>
 <body>
@@ -78,17 +110,105 @@
         </div>
     </div></div>
     <div class="container">
-        <div class="card-grid">
-            <div class="card"><div class="num">{{ pqc_profile_report.counts.hosts }}</div><div class="lbl">Hosts</div></div>
-            <div class="card allow"><div class="num">{{ pqc_profile_report.counts.allow }}</div><div class="lbl">Allow</div></div>
-            <div class="card deprecated"><div class="num">{{ pqc_profile_report.counts.deprecated }}</div><div class="lbl">Deprecated</div></div>
-            <div class="card deny"><div class="num">{{ pqc_profile_report.counts.deny }}</div><div class="lbl">Deny</div></div>
-            <div class="card not_applicable"><div class="num">{{ pqc_profile_report.counts.not_applicable }}</div><div class="lbl">Not applicable</div></div>
-        </div>
-
-        {% for row in pqc_profile_report.hosts %}
+        {% set fleet = namespace(passed=0, failed=0, errors=0, not_checked=0, actions={}) %}
+        {% set os_ids = namespace(values=[]) %}
+        {% for item in pqc_profile_report.hosts %}
+            {% set fleet.passed = fleet.passed + item.host.summary.pass %}
+            {% set fleet.failed = fleet.failed + item.host.summary.fail %}
+            {% set fleet.errors = fleet.errors + (item.host.summary.error | default(0)) %}
+            {% set fleet.not_checked = fleet.not_checked + (item.host.summary.not_checked | default(0)) %}
+            {% set os_id = (item.host.os | default({})).id | default('unknown', true) | lower %}
+            {% if os_id not in os_ids.values %}{% set os_ids.values = os_ids.values + [os_id] %}{% endif %}
+            {% for finding in item.host.findings | default([]) %}
+                {% set remediation = finding.remediation | default({}) %}
+                {% set automatic = remediation.available | default(false) and remediation.role | default('') %}
+                {% set action = remediation.role if automatic else ('Manual: ' ~ (finding.category | default('other', true))) %}
+                {% set bucket = fleet.actions.setdefault(action, {'automated': automatic, 'hosts': {}, 'findings': 0}) %}
+                {% set _ = bucket.update({'findings': bucket.findings + 1}) %}
+                {% set _ = bucket.hosts.update({item.host.name: true}) %}
+            {% endfor %}
+        {% endfor %}
+        {% set evaluated = fleet.passed + fleet.failed + fleet.errors %}
         <section>
-            <h2>{{ row.host.name | e }}</h2>
+            <h2>Fleet overview</h2>
+            <div class="card-grid">
+                <div class="card"><div class="num">{{ pqc_profile_report.counts.hosts }}</div><div class="lbl">Endpoints</div></div>
+                <div class="card allow"><div class="num">{{ ((100 * fleet.passed / evaluated) | round(1)) if evaluated else 0 }}%</div><div class="lbl">Evaluated checks passing</div></div>
+                <div class="card deny"><div class="num">{{ fleet.failed }}</div><div class="lbl">Failed crypto checks</div></div>
+                <div class="card not_applicable"><div class="num">{{ fleet.errors + fleet.not_checked }}</div><div class="lbl">Error / not checked</div></div>
+            </div>
+            <h3>Framework verdicts (host–profile pairs)</h3>
+            <div class="card-grid">
+                <div class="card allow"><div class="num">{{ pqc_profile_report.counts.allow }}</div><div class="lbl">Allow</div></div>
+                <div class="card deprecated"><div class="num">{{ pqc_profile_report.counts.deprecated }}</div><div class="lbl">Deprecated</div></div>
+                <div class="card deny"><div class="num">{{ pqc_profile_report.counts.deny }}</div><div class="lbl">Deny</div></div>
+                <div class="card not_applicable"><div class="num">{{ pqc_profile_report.counts.not_applicable }}</div><div class="lbl">Not applicable</div></div>
+            </div>
+            <p class="note">Crypto checks are counted once per endpoint; framework verdicts are counted once per endpoint and profile. Unchecked and not-applicable checks are excluded from the passing percentage.</p>
+        </section>
+
+        <section>
+            <h2>Remediation opportunities</h2>
+            {% if fleet.actions %}
+            <table>
+                <thead><tr><th>Action</th><th>Type</th><th>Endpoints</th><th>Failed findings</th></tr></thead>
+                <tbody>
+                {% for action, bucket in fleet.actions | dictsort %}
+                <tr>
+                    <td>{{ action | e }}</td>
+                    <td>{{ 'Ansible role' if bucket.automated else 'Manual review' }}</td>
+                    <td>{{ bucket.hosts | length }}</td>
+                    <td>{{ bucket.findings }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% else %}<p class="empty">No failed findings with remediation opportunities.</p>{% endif %}
+        </section>
+
+        <section>
+            <h2>Endpoint inventory</h2>
+            <div class="inventory-controls">
+                <label>Search endpoints <input id="endpoint-search" type="search" placeholder="Host, OS, policy, KEX…"></label>
+                <label>OS <select id="os-filter">
+                    <option value="">All OS</option>
+                    {% for os_id in os_ids.values | sort %}
+                    <option value="{{ os_id | e }}">{{ {'rhel': 'RHEL', 'sles': 'SLES', 'ubuntu': 'Ubuntu'}.get(os_id, os_id | upper) | e }}</option>
+                    {% endfor %}
+                </select></label>
+                <label>Verdict <select id="verdict-filter">
+                    <option value="">All verdicts</option>
+                    <option value="deny">Deny</option>
+                    <option value="deprecated">Deprecated</option>
+                    <option value="allow">Allow</option>
+                    <option value="not_applicable">Not applicable</option>
+                </select></label>
+                <label>Sort <select id="endpoint-sort">
+                    <option value="name-asc">Hostname A–Z</option>
+                    <option value="name-desc">Hostname Z–A</option>
+                    <option value="score-desc">Readiness high–low</option>
+                    <option value="score-asc">Readiness low–high</option>
+                    <option value="fail-desc">Failed checks high–low</option>
+                </select></label>
+                <span class="inventory-count" id="inventory-count" role="status" aria-live="polite"></span>
+            </div>
+            <div class="inventory-head"><span>Endpoint</span><span>Operating system</span><span>Readiness</span><span>Worst verdict</span><span>Failed</span></div>
+            <div id="endpoint-inventory">
+            {% for row in pqc_profile_report.hosts %}
+            {% set verdicts = row.decisions | map(attribute='verdict') | list %}
+            {% set verdict = 'deny' if 'deny' in verdicts else 'deprecated' if 'deprecated' in verdicts else 'allow' if 'allow' in verdicts else 'not_applicable' %}
+            {% set os = row.host.os | default({}) %}
+            {% set os_id = os.id | default('unknown', true) | lower %}
+            {% set os_family = 'rhel' if os_id == 'rhel' else 'sles' if os_id in ['sles', 'suse', 'opensuse-leap'] else 'ubuntu' if os_id == 'ubuntu' else 'other' %}
+            <details class="endpoint" data-name="{{ row.host.name | e }}" data-os="{{ os_id | e }}" data-verdict="{{ verdict }}" data-score="{{ row.host.summary.compliance_score }}" data-fail="{{ row.host.summary.fail }}">
+                <summary>
+                    <span class="mono">{{ row.host.name | e }}</span>
+                    <span><span class="os-mark {{ os_family }}" aria-hidden="true">{{ {'rhel': 'RH', 'sles': 'SU', 'ubuntu': 'U'}.get(os_family, '?') }}</span>{{ os.pretty_name | default(os.name | default('Unknown OS', true), true) | e }}</span>
+                    <span>{{ row.host.summary.compliance_score }}%</span>
+                    <span class="badge {{ verdict }}">{{ verdict | replace('_', ' ') }}</span>
+                    <span>{{ row.host.summary.fail }}</span>
+                </summary>
+                <div class="endpoint-detail">
             <p class="meta">
                 Groups: {{ row.host.groups | join(', ') | e or 'none' }}.
                 Readiness {{ row.host.summary.compliance_score }}%
@@ -100,6 +220,24 @@
                 <span class="badge {{ row.host.first_kex.posture | default('unknown') | e }}">{{ row.host.first_kex.posture | default('unknown') | e }}</span>.
                 CBOM <span class="mono">{{ row.host.cbom_file | e }}</span>.
             </p>
+            {% if row.host.findings | default([]) %}
+            <h3>Failed cryptographic findings</h3>
+            <table>
+                <thead><tr><th>Rule</th><th>Finding</th><th>Severity</th><th>Observed</th><th>Remediation</th></tr></thead>
+                <tbody>
+                {% for finding in row.host.findings %}
+                <tr>
+                    <td class="mono">{{ finding.rule_id | e }}</td>
+                    <td>{{ finding.title | e }}</td>
+                    <td>{{ finding.severity | e }}</td>
+                    <td>{{ finding.evidence.message | default('') | e }}</td>
+                    <td>{{ finding.fix_text | e }}{% if finding.remediation.available | default(false) %}<br><span class="mono">{{ finding.remediation.role | e }}</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+
             {% if row.host.backends %}
             <table>
                 <thead><tr><th>Back-end</th><th>Posture</th><th>Path</th></tr></thead>
@@ -177,9 +315,73 @@
                 {% endif %}
             </div>
             {% endfor %}
+                </div>
+            </details>
+            {% endfor %}
+            </div>
+            <p class="empty" id="inventory-empty" hidden>No endpoints match these filters.</p>
         </section>
-        {% endfor %}
     </div>
+    <script>
+        (() => {
+            const inventory = document.getElementById('endpoint-inventory');
+            const endpoints = Array.from(inventory.querySelectorAll('.endpoint'));
+            const search = document.getElementById('endpoint-search');
+            const os = document.getElementById('os-filter');
+            const verdict = document.getElementById('verdict-filter');
+            const sort = document.getElementById('endpoint-sort');
+            const count = document.getElementById('inventory-count');
+            const empty = document.getElementById('inventory-empty');
+
+            for (const endpoint of endpoints) {
+                endpoint.searchText = (endpoint.querySelector('summary').textContent + ' ' +
+                    endpoint.querySelector('.meta').textContent).toLocaleLowerCase();
+            }
+
+            function filterInventory() {
+                const query = search.value.trim().toLocaleLowerCase();
+                let visible = 0;
+                for (const endpoint of endpoints) {
+                    const match = (!query || endpoint.searchText.includes(query)) &&
+                        (!os.value || endpoint.dataset.os === os.value) &&
+                        (!verdict.value || endpoint.dataset.verdict === verdict.value);
+                    endpoint.hidden = !match;
+                    if (match) visible++;
+                }
+                count.textContent = `${visible} of ${endpoints.length} endpoints`;
+                empty.hidden = visible !== 0;
+            }
+
+            function sortInventory() {
+                const [field, direction] = sort.value.split('-');
+                endpoints.sort((a, b) => {
+                    const order = field === 'name'
+                        ? a.dataset.name.localeCompare(b.dataset.name)
+                        : Number(a.dataset[field]) - Number(b.dataset[field]);
+                    return (direction === 'desc' ? -order : order) ||
+                        a.dataset.name.localeCompare(b.dataset.name);
+                });
+                inventory.append(...endpoints);
+                filterInventory();
+            }
+
+            search.addEventListener('input', filterInventory);
+            os.addEventListener('change', filterInventory);
+            verdict.addEventListener('change', filterInventory);
+            sort.addEventListener('change', sortInventory);
+            sortInventory();
+
+            let previouslyOpen = [];
+            window.addEventListener('beforeprint', () => {
+                previouslyOpen = endpoints.filter(endpoint => endpoint.open);
+                endpoints.forEach(endpoint => { endpoint.open = true; endpoint.hidden = false; });
+            });
+            window.addEventListener('afterprint', () => {
+                endpoints.forEach(endpoint => { endpoint.open = previouslyOpen.includes(endpoint); });
+                filterInventory();
+            });
+        })();
+    </script>
     <footer>
         Read-only discovery. A deny from a missing pqc:evidence property means the CBOM did not record that evidence.
         This report is demonstration output and is not a certification decision.

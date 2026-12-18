@@ -67,6 +67,8 @@
               'stem': pqc_cbom_stem,
               'groups': group_names,
               'summary': pqc_normalized.summary,
+              'findings': pqc_normalized.findings | selectattr('status', 'equalto', 'fail') | list,
+              'os': pqc_crypto_report.os_release | default({}),
               'policy': (pqc_crypto_policy | default({})).profile | default('unknown'),
               'fips_enabled': (pqc_crypto_policy | default({})).fips_enabled | default(false),
               'first_kex': pqc_sshd_first_kex | default({}),
