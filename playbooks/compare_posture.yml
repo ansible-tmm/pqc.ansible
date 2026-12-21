@@ -181,6 +181,7 @@
             compared_cboms: "{{ pqc_posture_drift.compared_cboms }}"
             unmatched_hosts: "{{ pqc_posture_drift.unmatched_hosts | length }}"
             unmatched_cboms: "{{ pqc_posture_drift.unmatched_cboms | length }}"
+            runtime_gaps: "{{ pqc_posture_drift.runtime_gaps | length }}"
             drift_count: "{{ pqc_posture_drift.drift | length }}"
             regression_count: "{{ pqc_posture_drift.regressions | length }}"
             regression_kinds: "{{ pqc_posture_drift.regressions | map(attribute='kind') | unique | sort }}"

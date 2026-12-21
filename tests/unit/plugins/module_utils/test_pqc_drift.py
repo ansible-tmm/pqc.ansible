@@ -66,6 +66,40 @@ def test_identical_posture_has_no_drift():
     assert result['unmatched_cboms'] == []
 
 
+def _observed(*rows):
+    host = _host('app', 'DEFAULT', 'mlkem768x25519-sha256')
+    host['host']['runtime_evidence'] = [
+        dict(service=service, port=port, status='negotiated' if kex else 'unavailable', key_exchange=kex)
+        for service, port, kex in rows
+    ]
+    return _report([host], [])
+
+
+def test_service_downgrade_hidden_by_unchanged_host_algorithm_inventory():
+    hybrid = 'X25519MLKEM768'
+    stable = [('tls', 8443, hybrid), ('tls', 9443, 'X25519')]
+    baseline = _observed(('tls', 443, hybrid), *stable)
+    current = _observed(*stable, ('tls', 443, 'X25519'))
+    cboms = {'app': _cbom(_algorithm(hybrid, 'kem'), _algorithm('X25519', 'key-agree'))}
+    result = compare_posture(baseline, current, cboms, cboms)
+    assert not result['drift'] and not result['runtime_gaps']
+    finding, = result['regressions']
+    assert (finding['kind'], finding['host'], finding['service'], finding['port']) == ('runtime_kex', 'app', 'tls', 443)
+    assert (finding['baseline'], finding['current']) == (hybrid, 'X25519')
+    assert not compare_posture(current, baseline, cboms, cboms)['regressions']
+
+
+@pytest.mark.parametrize('rows', [
+    [], [('tls', 22, 'X25519')], [('ssh', 22, None)], [('ssh', 22, 'unknown')],
+    [('ssh', 22, 'curve25519-sha256'), ('ssh', 22, 'mlkem768x25519-sha256')],
+])
+def test_missing_or_conflicting_runtime_evidence_is_not_a_downgrade(rows):
+    baseline = _observed(('ssh', 22, 'mlkem768x25519-sha256'))
+    result = compare_posture(baseline, _observed(*rows), {}, {})
+    assert not result['regressions']
+    assert [gap['port'] for gap in result['runtime_gaps']] == [22]
+
+
 def test_allow_to_deny_is_drift():
     baseline, cboms = _steady()
     current = _report(

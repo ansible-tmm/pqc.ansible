@@ -9,6 +9,10 @@ import subprocess
 
 
 def test_assurance_gates(tmp_path):
+    root = Path(__file__).resolve().parents[2]
+    collection = tmp_path / 'ansible_collections/pqc/ansible'
+    collection.parent.mkdir(parents=True)
+    collection.symlink_to(root, target_is_directory=True)
     baseline, current = tmp_path / 'before', tmp_path / 'after'
     for directory in (baseline, current):
         directory.mkdir()
@@ -30,8 +34,9 @@ def test_assurance_gates(tmp_path):
         return subprocess.run(
             ['ansible-playbook', '-i', 'localhost,', 'playbooks/compare_posture.yml',
              '-e', json.dumps(variables)],
-            cwd=Path(__file__).resolve().parents[2],
-            env=dict(os.environ, ANSIBLE_SHOW_CUSTOM_STATS='true', ANSIBLE_NOCOLOR='true'),
+            cwd=root,
+            env=dict(os.environ, ANSIBLE_COLLECTIONS_PATH=str(tmp_path),
+                     ANSIBLE_SHOW_CUSTOM_STATS='true', ANSIBLE_NOCOLOR='true'),
             text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
 

@@ -22,7 +22,8 @@ _ACTIONS = {
     'first_kex': 'Check the effective sshd KexAlgorithms order and crypto-policy backends.',
     'policy': 'Check why the PQ crypto-policy module was dropped.',
     'classical_algorithm': 'Trace the new algorithm to its consuming assets in the current CBOM.',
-    'pqc_loss': 'Verify scan coverage and restore the missing PQ capability if unintended.',
+    'pqc_loss': 'Check scan coverage and the source of the missing PQ evidence.',
+    'runtime_kex': 'Compare the client and service settings used for both observations.',
 }
 _VERDICT_DENIALS = frozenset((
     ('allow', 'deny'),
@@ -57,6 +58,8 @@ def compare_posture(baseline_report, current_report, baseline_cboms, current_cbo
     current_verdicts = _verdicts(current_report)
 
     drift = []
+    runtime_changes = []
+    runtime_gaps = []
     unmatched_hosts = []
     host_names = set(baseline_hosts) | set(current_hosts)
     host_names |= set(baseline_verdicts) | set(current_verdicts)
@@ -77,7 +80,21 @@ def compare_posture(baseline_report, current_report, baseline_cboms, current_cbo
             current_verdicts.get(name, {}),
         ))
 
-    regressions = [item for item in drift if _host_regression(item)]
+    for name in sorted(baseline_hosts.keys() & current_hosts.keys()):
+        before = _observations(baseline_hosts[name])
+        after = _observations(current_hosts[name])
+        for service, port in sorted(before):
+            previous = before[service, port]
+            if algorithm_posture(previous) not in _PQ_POSTURES:
+                continue
+            current = after.get((service, port))
+            endpoint = dict(host=name, service=service, port=port, baseline=previous)
+            if algorithm_posture(current) == 'classical':
+                runtime_changes.append(dict(endpoint, kind='runtime_kex', current=current))
+            elif algorithm_posture(current) == 'unknown':
+                runtime_gaps.append(dict(endpoint, current=current or 'unavailable'))
+
+    regressions = [item for item in drift if _host_regression(item)] + runtime_changes
     unmatched_cboms = []
     filenames = set(baseline_cboms) | set(current_cboms)
     for filename in filenames:
@@ -98,6 +115,7 @@ def compare_posture(baseline_report, current_report, baseline_cboms, current_cbo
 
     return {
         'drift': sorted(drift, key=_drift_key),
+        'runtime_gaps': runtime_gaps,
         'regressions': [
             dict(item, action=_ACTIONS[item['kind']])
             for item in sorted(regressions, key=_drift_key)
@@ -106,6 +124,19 @@ def compare_posture(baseline_report, current_report, baseline_cboms, current_cbo
         'unmatched_hosts': sorted(unmatched_hosts, key=_host_key),
         'unmatched_cboms': sorted(unmatched_cboms, key=_cbom_key),
     }
+
+
+def _observations(host):
+    """Only pair unambiguous loopback observations from the same service."""
+    result = {}
+    for row in _entries(host, 'runtime_evidence'):
+        service, port = row.get('service'), row.get('port')
+        if service not in ('ssh', 'tls') or not isinstance(port, int) or not 1 <= port <= 65535:
+            continue
+        key = service, port
+        kex = _text(row, 'key_exchange') if row.get('status') == 'negotiated' else ''
+        result[key] = kex if result.get(key, kex) == kex else ''
+    return result
 
 
 def _check_evidence(side, report, cboms):
@@ -321,6 +352,8 @@ def _drift_key(item):
     return (
         item.get('kind', ''),
         item.get('host', ''),
+        item.get('service', ''),
+        item.get('port', 0),
         item.get('profile', ''),
         item.get('cbom', ''),
         item.get('name', ''),

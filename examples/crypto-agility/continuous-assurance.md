@@ -9,7 +9,7 @@ the collection root with the collection available to Ansible:
 ansible-playbook -i localhost, playbooks/compare_posture.yml \
   -e pqc_baseline_dir=/reports/approved/2026-09-01 \
   -e pqc_current_dir=/reports/runs/2026-10-01 \
-  -e pqc_drift_gate=regressions
+  -e pqc_drift_gate=report
 ```
 
 This reads local files and writes `drift.json` in the current directory.
@@ -33,6 +33,13 @@ Each regression has a `kind`, a host or CBOM, evidence and an `action`:
 - `verdict`: the same host/profile moved from allow or deprecated to deny.
 - `policy`: a named policy lost its `:PQ` module.
 - `first_kex`: the first SSH exchange changed from hybrid or PQ-only to classical.
+- `runtime_kex`: when fleet reports include `host.runtime_evidence`, the same
+  host, service and port negotiated hybrid or PQ-only before and classical
+  now. Other ports can still use hybrid exchange. Compare like clients:
+  a different selection does not prove that the server lost support.
+  Missing, ambiguous or unclassified follow-up evidence for a previously
+  PQ endpoint on a matched host goes into `runtime_gaps`, not this finding.
+  Older reports without baseline observations cannot establish a transition.
 - `classical_algorithm`: a new classical public-key algorithm name appeared
   (case-insensitive, once per CBOM).
 - `pqc_loss`: the last recognized hybrid or PQ-only algorithm for key
@@ -51,7 +58,7 @@ Each regression has a `kind`, a host or CBOM, evidence and an `action`:
    `pqc_drift_gate: report` for a notification workflow. Global, non-aggregated
    `set_stats` publishes `pqc_assurance` before the gate. It contains `gate`,
    `report` (a path, not file contents), `compared_cboms`, `unmatched_hosts`,
-   `unmatched_cboms` (counts), `drift_count`, `regression_count` and sorted
+    `unmatched_cboms`, `runtime_gaps` (counts), `drift_count`, `regression_count` and sorted
    `regression_kinds`. Retain `drift.json` with the scan.
 3. A downstream success node can consume the artifact as an extra variable.
    To block rollout directly, select `regressions` instead and route failure
