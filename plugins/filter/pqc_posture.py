@@ -30,6 +30,11 @@ from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
     strongest_posture,
     text_posture,
 )
+from ansible_collections.pqc.ansible.plugins.module_utils.pqc_runtime import (
+    policy_advisory,
+    runtime_evidence,
+    tls_handshake,
+)
 
 
 class FilterModule(object):
@@ -38,6 +43,9 @@ class FilterModule(object):
     def filters(self):
         return {
             'algorithm_posture': algorithm_posture,
+            'runtime_evidence': runtime_evidence,
+            'tls_handshake': tls_handshake,
+            'policy_advisory': policy_advisory,
             'text_posture': text_posture,
             'strongest_posture': strongest_posture,
             'openssl_certificate_record': openssl_certificate_record,

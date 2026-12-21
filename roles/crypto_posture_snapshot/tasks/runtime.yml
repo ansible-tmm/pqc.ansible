@@ -1,0 +1,39 @@
+---
+- name: Validate local SSH port
+  ansible.builtin.assert:
+    that:
+      - pqc_runtime_ssh_port | int(-1) >= 0
+      - pqc_runtime_ssh_port | int(-1) <= 65535
+
+- name: Require an existing system trust entry before contacting loopback SSH
+  ansible.builtin.command:
+    argv:
+      - ssh-keygen
+      - -F
+      - "{{ '127.0.0.1' if pqc_runtime_ssh_port | int == 22 else '[127.0.0.1]:' ~ (pqc_runtime_ssh_port | int) }}"
+      - -f
+      - /etc/ssh/ssh_known_hosts
+  register: _pqc_ssh_trust
+  changed_when: false
+  failed_when: false
+  when: pqc_runtime_ssh_port | int > 0
+
+- name: Observe trusted loopback SSH transport without credentials or session
+  ansible.builtin.command:
+    cmd: >-
+      timeout 5 ssh -F /dev/null -v -nNT -oBatchMode=yes
+      -oStrictHostKeyChecking=yes -oUpdateHostKeys=no
+      -oUserKnownHostsFile=/dev/null -oGlobalKnownHostsFile=/etc/ssh/ssh_known_hosts
+      -oIdentityAgent=none -oPreferredAuthentications=none
+      -l pqc-probe -p {{ pqc_runtime_ssh_port | int }} 127.0.0.1
+  register: _pqc_ssh_transport
+  no_log: true
+  changed_when: false
+  failed_when: false
+  when: _pqc_ssh_trust.rc | default(1) == 0
+
+- name: Extract negotiations from default client handshakes
+  ansible.builtin.set_fact:
+    pqc_runtime_evidence: >-
+      {{ (_pqc_tls_probe_results.results | default([]) if pqc_collect_tls_services | bool else [])
+         | pqc.ansible.runtime_evidence(pqc_runtime_ssh_port | int, _pqc_ssh_transport) }}

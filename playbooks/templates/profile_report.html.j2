@@ -96,10 +96,30 @@
                 of {{ row.host.summary.total }} checks).
                 Crypto-policy {{ row.host.policy | e }}.
                 FIPS {{ row.host.fips_enabled | string | e }}.
-                First KEX {{ row.host.first_kex.name | default('unavailable') | e }}
+                First configured SSH KEX {{ row.host.first_kex.name | default('unavailable') | e }}
                 <span class="badge {{ row.host.first_kex.posture | default('unknown') | e }}">{{ row.host.first_kex.posture | default('unknown') | e }}</span>.
                 CBOM <span class="mono">{{ row.host.cbom_file | e }}</span>.
             </p>
+            {% if row.host.policy_advisory | default('') %}
+            <p>Advisory: {{ row.host.policy_advisory | e }}</p>
+            {% endif %}
+            {% if row.host.runtime_evidence | default([]) %}
+            <h3>Local negotiations (informational)</h3>
+            <table>
+                <thead><tr><th>Service</th><th>Status</th><th>Protocol</th><th>Cipher</th><th>Negotiated KEX</th></tr></thead>
+                <tbody>
+                {% for probe in row.host.runtime_evidence %}
+                    <tr>
+                        <td>{{ probe.service | upper | e }} :{{ probe.port | e }}</td>
+                        <td>{{ probe.status | e }}</td>
+                        <td>{{ probe.protocol | default('—') | e }}</td>
+                        <td>{{ probe.cipher | default('—') | e }}</td>
+                        <td>{{ probe.key_exchange | default('—') | e }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
             {% if row.host.backends %}
             <table>
                 <thead><tr><th>Back-end</th><th>Posture</th><th>Path</th></tr></thead>

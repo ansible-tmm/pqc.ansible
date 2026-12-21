@@ -18,6 +18,8 @@
       tls13_probes: "{{ pqc_tls13_probes if (pqc_tls13_probes is defined) else none }}"
       rpm_pq: "{{ pqc_rpm_pq | default({}) }}"
       crypto_policy: "{{ pqc_crypto_policy | default({}) }}"
+      policy_advisory: "{{ pqc_crypto_policy.profile | default('') | pqc.ansible.policy_advisory }}"
+      runtime_evidence: "{{ pqc_runtime_evidence if pqc_collect_runtime_evidence | bool else [] }}"
       ssh_host_keys: "{{ pqc_ssh_host_keys | default([]) }}"
       sshd_first_kex: "{{ pqc_sshd_first_kex | default({}) }}"
       system_certificates: "{{ pqc_system_certificates | default([]) }}"

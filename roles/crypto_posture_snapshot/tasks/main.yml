@@ -50,5 +50,9 @@
 - name: Detect crypto-policies profile
   ansible.builtin.import_tasks: crypto_policies.yml
 
+- name: Collect optional local negotiation evidence
+  ansible.builtin.import_tasks: runtime.yml
+  when: pqc_collect_runtime_evidence | bool
+
 - name: Build consolidated cryptographic posture report
   ansible.builtin.import_tasks: report.yml

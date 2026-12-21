@@ -70,6 +70,8 @@
               'policy': (pqc_crypto_policy | default({})).profile | default('unknown'),
               'fips_enabled': (pqc_crypto_policy | default({})).fips_enabled | default(false),
               'first_kex': pqc_sshd_first_kex | default({}),
+              'runtime_evidence': pqc_crypto_report.runtime_evidence,
+              'policy_advisory': pqc_crypto_report.policy_advisory,
               'backends': (pqc_crypto_policy | default({})).backends | default([]),
               'cbom_file': pqc_report_dir ~ '/' ~ pqc_cbom_stem ~ '.cbom.json'
             } }}"
