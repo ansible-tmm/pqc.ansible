@@ -1,0 +1,13 @@
+---
+- name: Notify on PQC regression summaries
+  hosts: all
+  sources:
+    - ansible.eda.webhook:
+        host: 127.0.0.1
+        port: 5000
+  rules:
+    - name: Log the assurance notification for review
+      condition: event.payload.type == "pqc.assurance" and event.payload.regression_count > 0
+      action:
+        debug:
+          msg: "PQC review: {{ event.payload.regression_count }} regression(s): {{ event.payload.regression_kinds }}"

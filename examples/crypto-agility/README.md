@@ -98,3 +98,5 @@ ansible-playbook examples/crypto-agility/04-compliance-drift.yml \
 - the current CBOM has a classical public-key algorithm that the baseline CBOM did not
 
 A host or CBOM that exists in only one directory is recorded in `drift.json` and does not fail the job. `not_applicable` is ignored.
+
+For scheduled or post-LEAPP comparisons see [Continuous assurance](continuous-assurance.md).
