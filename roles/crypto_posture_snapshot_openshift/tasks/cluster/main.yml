@@ -1,0 +1,28 @@
+---
+# The cluster surface: API reads only, no writes, no node access. These
+# tasks set the pqc_openshift_* facts that cluster/report.yml assembles
+# into the cluster crypto report.
+
+- name: Verify the API is an OpenShift cluster and record its identity
+  ansible.builtin.import_tasks: cluster_auth.yml
+
+- name: Name the namespaces the scans cover
+  ansible.builtin.import_tasks: namespaces.yml
+
+- name: Read certificate chains from TLS secrets
+  ansible.builtin.import_tasks: secrets_certs.yml
+
+- name: Read route TLS termination and serving certificates
+  ansible.builtin.import_tasks: routes.yml
+
+- name: Read ingress and API server certificates
+  ansible.builtin.import_tasks: ingress_api.yml
+
+- name: Read the etcd encryption state
+  ansible.builtin.import_tasks: etcd.yml
+
+- name: Read TLS profiles and probe cluster endpoints
+  ansible.builtin.import_tasks: api_tls.yml
+
+- name: Enumerate the cluster nodes
+  ansible.builtin.import_tasks: nodes.yml

@@ -1,0 +1,37 @@
+---
+- name: Initialize os-release facts
+  ansible.builtin.set_fact:
+    pqc_os_release:
+      present: false
+      id: ""
+      id_like: ""
+      name: ""
+      version_id: ""
+      pretty_name: ""
+  when: pqc_collect_os_release | bool
+
+- name: Parse /etc/os-release from the node evidence
+  ansible.builtin.set_fact:
+    pqc_os_release:
+      present: true
+      id: "{{ _id }}"
+      id_like: "{{ _id_like }}"
+      name: "{{ _name }}"
+      version_id: "{{ _version_id }}"
+      pretty_name: "{{ _pretty }}"
+  vars:
+    _text: "{{ pqc_rhcos_evidence.os_release.content }}"
+    _id_raw: "{{ _text | regex_search('(?m)^ID=(.*)$', '\\1') | default([''], true) | first }}"
+    _like_raw: "{{ _text | regex_search('(?m)^ID_LIKE=(.*)$', '\\1') | default([''], true) | first }}"
+    _name_raw: "{{ _text | regex_search('(?m)^NAME=(.*)$', '\\1') | default([''], true) | first }}"
+    _version_raw: "{{ _text | regex_search('(?m)^VERSION_ID=(.*)$', '\\1') | default([''], true) | first }}"
+    _pretty_raw: "{{ _text | regex_search('(?m)^PRETTY_NAME=(.*)$', '\\1') | default([''], true) | first }}"
+    _id: "{{ _id_raw | trim | regex_replace('^\"|\"$', '') }}"
+    _id_like: "{{ _like_raw | trim | regex_replace('^\"|\"$', '') }}"
+    _name: "{{ _name_raw | trim | regex_replace('^\"|\"$', '') }}"
+    _version_id: "{{ _version_raw | trim | regex_replace('^\"|\"$', '') }}"
+    _pretty: "{{ _pretty_raw | trim | regex_replace('^\"|\"$', '') }}"
+  when:
+    - pqc_collect_os_release | bool
+    - pqc_rhcos_evidence.os_release is defined
+    - pqc_rhcos_evidence.os_release.present | default(false)

@@ -1,0 +1,358 @@
+---
+argument_specs:
+  main:
+    short_description: Read-only PQC cryptographic posture discovery for OpenShift
+    description:
+      - Scans an OpenShift cluster through the Kubernetes API, not SSH.
+      - Produces a pqc_crypto_report fact with OpenShift-specific keys
+        (openshift_cluster, openshift_secret_certificates, openshift_routes,
+        openshift_ingress_api_certs, openshift_api_tls_profiles, openshift_api_endpoint_probes,
+        openshift_etcd_encryption, openshift_nodes) read by the OpenShift emitters in
+        generate_cbom, in the same way the windows_* keys are read for
+        Windows hosts.
+      - Certificate chains are parsed with openssl on the controller. No
+        change is made to the cluster.
+      - Also scans the RHCOS node surface through privileged debug pods on
+        the same API connection (tasks/rhcos/). Each node gets a CBOM and
+        a fleet-report source; set pqc_openshift_snapshot_rhcos=false to
+        scan the cluster surface only. See
+        playbooks/discover_and_qualify_openshift.yml.
+    options:
+      pqc_collect_openshift_secrets:
+        type: bool
+        default: true
+        description: >-
+          Read every kubernetes.io/tls secret and record the public-key
+          algorithm, signature algorithm, expiry, and chain length of each
+          chain, plus the metadata of the paired private key (format,
+          algorithm, size, encryption, key/certificate match). Key bytes are
+          never recorded.
+      pqc_collect_openshift_private_keys:
+        type: bool
+        default: false
+        description: >-
+          Opt-in deep scan of every non-TLS secret in the scanned namespaces
+          for embedded PEM private keys, recorded as metadata only (format,
+          algorithm, size, encryption). Off by default because it pulls the
+          full data of every secret in scope.
+      pqc_collect_openshift_routes:
+        type: bool
+        default: true
+        description: Record each route's TLS termination type, serving certificate, and destination CA algorithm.
+      pqc_collect_openshift_ingress_api:
+        type: bool
+        default: true
+        description: Read the default ingress controller certificate and the API server named certificates.
+      pqc_collect_openshift_etcd:
+        type: bool
+        default: true
+        description: Record the etcd encryption type from the APIServer resource.
+      pqc_collect_openshift_api_tls:
+        type: bool
+        default: true
+        description: >-
+          Read the tlsSecurityProfile declared on the APIServer and on each
+          IngressController, and probe the live API, OAuth, and console
+          endpoints for the negotiated key-exchange group.
+      pqc_collect_openshift_nodes:
+        type: bool
+        default: true
+        description: >-
+          List the cluster nodes with roles, architecture, and OS image.
+          On-disk node evidence comes from the RHCOS debug-pod scan in
+          tasks/rhcos/, not this task.
+      pqc_openshift_kubeconfig:
+        type: str
+        default: ""
+        description: >-
+          Path to a kubeconfig. Empty uses the controller's kubeconfig
+          resolution or the K8S_AUTH_KUBECONFIG environment variable.
+      pqc_openshift_context:
+        type: str
+        default: ""
+        description: >-
+          Context inside the kubeconfig. Empty uses the current context
+          or the K8S_AUTH_CONTEXT environment variable.
+      pqc_openshift_host:
+        type: str
+        default: ""
+        description: >-
+          API server URL. Empty uses the kubeconfig server or the
+          K8S_AUTH_HOST environment variable.
+      pqc_openshift_api_key:
+        type: str
+        default: ""
+        description: >-
+          Bearer token. Empty uses the kubeconfig credential or the
+          K8S_AUTH_API_KEY environment variable. The task output is not
+          logged.
+      pqc_openshift_validate_certs:
+        type: bool
+        description: >-
+          Verify the API server's TLS certificate. Set false to ignore
+          certificate errors on clusters with self-signed or internal
+          CAs; pqc_openshift_ca_cert is then unused. Unset, the module
+          verifies by default and K8S_AUTH_VERIFY_SSL applies; a set
+          value overrides the environment.
+      pqc_openshift_ca_cert:
+        type: str
+        default: ""
+        description: >-
+          Path to a CA certificate bundle used to verify the API server,
+          for clusters whose CA is not in the controller trust store.
+          Empty uses the system trust store, the CA embedded in the
+          kubeconfig, or the K8S_AUTH_SSL_CA_CERT environment variable.
+          Ignored when pqc_openshift_validate_certs is false.
+      pqc_openshift_namespaces:
+        type: list
+        elements: str
+        default: []
+        description: >-
+          Restrict the TLS secret and route scans to these namespaces.
+          Empty (default) issues one cluster-scoped API call per resource
+          type and needs cluster-scope list on Secrets and Routes; a
+          non-empty list walks those namespaces instead, for scan
+          identities whose RBAC is bound per namespace.
+      pqc_openshift_openssl_bin:
+        type: str
+        default: openssl
+        description: openssl binary on the controller used to parse certificate chains.
+      pqc_openshift_probe_endpoints:
+        type: list
+        elements: str
+        default: []
+        description: >-
+          Endpoints probed with a live TLS handshake, as host:port strings.
+          Empty derives the API server, OAuth, and console endpoints from
+          the cluster.
+      pqc_openshift_probe_timeout:
+        type: int
+        default: 5
+        description: Timeout in seconds for each endpoint probe.
+      pqc_openshift_profile_groups:
+        type: list
+        elements: str
+        default: ['pqc-openshift-cluster']
+        description: Inventory groups carried by the cluster fleet source, used by scoped profiles.
+      pqc_openshift_snapshot_rhcos:
+        type: bool
+        default: true
+        description: >-
+          Run the RHCOS node surface (tasks/rhcos/) after the cluster scan.
+          Set false to write only the cluster CBOM.
+      pqc_openshift_scan_image:
+        type: str
+        default: registry.redhat.io/rhel9/support-tools:latest
+        description: >-
+          Scan pod image. Needs bash and python3. registry.redhat.io pulls
+          work without a namespace pull secret because CRI-O falls back to
+          the node's global pull secret. Override for clusters with a
+          custom pull secret or a mirror that lacks this image.
+      pqc_openshift_scan_image_pull_secrets:
+        type: list
+        elements: str
+        default: []
+        description: >-
+          Names of docker-registry Secrets that already exist in the scan
+          namespace, listed as the scan pod's imagePullSecrets. Empty keeps
+          the field off the pod and relies on the node's global pull
+          secret.
+      pqc_openshift_scan_namespace:
+        type: str
+        default: crypto-posture-scan
+        description: Namespace that holds the scan ServiceAccount and pods.
+      pqc_openshift_scan_service_account:
+        type: str
+        default: pqc-scan
+        description: >-
+          ServiceAccount the scan pods run as. Created by default and
+          granted the privileged SCC; opt out with
+          pqc_openshift_scan_manage_service_account and pqc_openshift_scan_grant_scc.
+      pqc_openshift_scan_scc_role:
+        type: str
+        default: pqc-scan-privileged-scc
+        description: Name of the ClusterRole and RoleBinding that carry the privileged SCC grant.
+      pqc_openshift_scan_pod_prefix:
+        type: str
+        default: pqc-scan
+        description: Prefix for the per-node pod and ConfigMap names.
+      pqc_openshift_scan_active_deadline:
+        type: int
+        default: 900
+        description: Pod activeDeadlineSeconds that bounds a stuck scan.
+      pqc_openshift_scan_pod_ready_timeout:
+        type: int
+        default: 600
+        description: Seconds to wait for the scan pod to come Ready.
+      pqc_openshift_scan_command_timeout:
+        type: int
+        default: 120
+        description: Per-command timeout inside the scanner, in seconds.
+      pqc_openshift_scan_tolerations:
+        type: list
+        elements: dict
+        default:
+          - key: node-role.kubernetes.io/master
+            operator: Exists
+            effect: NoSchedule
+          - key: node-role.kubernetes.io/control-plane
+            operator: Exists
+            effect: NoSchedule
+        description: Tolerations for the scan pods, so masters are scannable.
+      pqc_openshift_scan_manage_namespace:
+        type: bool
+        default: true
+        description: Create pqc_openshift_scan_namespace when it does not exist.
+      pqc_openshift_scan_manage_service_account:
+        type: bool
+        default: true
+        description: Create pqc_openshift_scan_service_account when it does not exist.
+      pqc_openshift_scan_grant_scc:
+        type: bool
+        default: true
+        description: >-
+          Create pqc_openshift_scan_scc_role, a ClusterRole granting only
+          the use verb on the privileged SCC, and bind the scan
+          ServiceAccount to it with a RoleBinding in the scan namespace.
+          The cluster's SCC objects are not modified. Needs a
+          cluster-admin connection once. Set false to create the RBAC
+          outside this role.
+      pqc_collect_packages:
+        type: bool
+        default: true
+        description: Collect OpenSSL-related RPM inventory and pqrpm state.
+      pqc_collect_os_release:
+        type: bool
+        default: true
+        description: Collect /etc/os-release.
+      pqc_collect_openssl:
+        type: bool
+        default: true
+        description: Run the node's OpenSSL version, group, KEM, and provider queries.
+      pqc_collect_web_tls:
+        type: bool
+        default: false
+        description: >-
+          Collect nginx and Apache TLS protocol lines. Off because RHCOS
+          ships neither web server.
+      pqc_collect_sshd:
+        type: bool
+        default: true
+        description: Read sshd_config and the effective sshd -T crypto directives.
+      pqc_collect_ssh_host_keys:
+        type: bool
+        default: true
+        description: Fingerprint the SSH host public keys with ssh-keygen -l.
+      pqc_collect_system_certs:
+        type: bool
+        default: true
+        description: Inspect certificate files under the certificate scan paths.
+      pqc_collect_nss_certs:
+        type: bool
+        default: false
+        description: Off. RHCOS has no NSS database worth scanning.
+      pqc_collect_java_certs:
+        type: bool
+        default: false
+        description: Off. RHCOS has no Java trust store.
+      pqc_collect_service_identities:
+        type: bool
+        default: true
+        description: >-
+          Scan standalone private keys under pqc_private_key_paths as
+          metadata only. RHCOS has no service TLS configurations to
+          extract identity pairs from, so pqc_service_identities stays
+          empty. Key bytes are never recorded.
+      pqc_collect_ipsec_certs:
+        type: bool
+        default: false
+        description: Off. RHCOS has no Libreswan NSS databases.
+      pqc_collect_certmonger:
+        type: bool
+        default: false
+        description: Off. RHCOS has no certmonger.
+      pqc_collect_idm_certs:
+        type: bool
+        default: false
+        description: Off. RHCOS has no IdM client.
+      pqc_collect_keystores:
+        type: bool
+        default: false
+        description: Off. RHCOS has no application keystores.
+      pqc_collect_directory_certs:
+        type: bool
+        default: false
+        description: Off. RHCOS has no 389 Directory Server.
+      pqc_collect_dnssec_keys:
+        type: bool
+        default: false
+        description: Off. RHCOS has no BIND.
+      pqc_collect_tls_services:
+        type: bool
+        default: true
+        description: Probe node-local TLS listeners with the node's OpenSSL.
+      pqc_collect_crypto_policy:
+        type: bool
+        default: true
+        description: Read the crypto-policy profile, FIPS mode, and back-ends.
+      pqc_openssl_package_names:
+        type: list
+        elements: str
+        default: ['openssl', 'openssl-libs', 'libssl3', 'libssl1.1']
+        description: RPM names the package collector reports on.
+      pqc_crypto_policy_backends:
+        type: list
+        elements: dict
+        default:
+          - name: openssl
+            path: /etc/crypto-policies/back-ends/openssl.config
+          - name: openssh
+            path: /etc/crypto-policies/back-ends/openssh.config
+          - name: gnutls
+            path: /etc/crypto-policies/back-ends/gnutls.config
+          - name: nss
+            path: /etc/crypto-policies/back-ends/nss.config
+          - name: java
+            path: /etc/crypto-policies/back-ends/java.config
+          - name: libreswan
+            path: /etc/crypto-policies/back-ends/libreswan.config
+          - name: krb5
+            path: /etc/crypto-policies/back-ends/krb5.config
+          - name: bind
+            path: /etc/crypto-policies/back-ends/bind.config
+          - name: sequoia
+            path: /etc/crypto-policies/back-ends/sequoia.config
+          - name: libssh
+            path: /etc/crypto-policies/back-ends/libssh.config
+          - name: opensslcnf
+            path: /etc/crypto-policies/back-ends/opensslcnf.config
+        description: Crypto-policy back-ends the scanner reads, by name and path.
+      pqc_certificate_scan_paths:
+        type: list
+        elements: str
+        default: ['/etc/pki/tls/certs', '/etc/pki/ca-trust/source/anchors', '/etc/ssl/certs']
+        description: Directories scanned for certificate files.
+      pqc_certificate_scan_extensions:
+        type: list
+        elements: str
+        default: ['*.pem', '*.crt', '*.cer']
+        description: File-name patterns treated as certificates in the scan paths.
+      pqc_private_key_paths:
+        type: list
+        elements: str
+        default: ['/etc/pki/tls/private']
+        description: Directories scanned for standalone private keys.
+      pqc_private_key_patterns:
+        type: list
+        elements: str
+        default: ['*.key', '*.pem']
+        description: File-name patterns treated as private keys in the key paths.
+      pqc_tls_probe_ports:
+        type: list
+        elements: int
+        default: [443, 8443, 636, 993, 995]
+        description: Node-local ports probed with a TLS handshake when they are listening.
+      pqc_tls_probe_timeout:
+        type: int
+        default: 5
+        description: Timeout in seconds for each node-local TLS probe.

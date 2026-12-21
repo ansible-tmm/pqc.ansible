@@ -1,0 +1,10 @@
+---
+# Name the namespaces the restricted scan covers. The default cluster-wide
+# path skips namespace enumeration entirely: secrets and routes are read
+# with one cluster-scoped call per resource type (see secrets_certs.yml
+# and routes.yml). The fact is always defined so the per-namespace loop
+# tasks in those files template to an empty loop on the cluster-wide path.
+- name: Name the namespaces the scans cover
+  ansible.builtin.set_fact:
+    _pqc_openshift_scan_namespaces: >-
+      {{ [] if (_pqc_openshift_cluster_wide | bool) else pqc_openshift_namespaces }}

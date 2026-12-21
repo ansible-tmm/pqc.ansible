@@ -1,0 +1,37 @@
+---
+- name: Initialize certificate scan results
+  ansible.builtin.set_fact:
+    pqc_system_certificates: []
+  when: pqc_collect_system_certs | bool
+
+- name: Parse certificate details from the node evidence
+  ansible.builtin.set_fact:
+    pqc_system_certificates: "{{ pqc_system_certificates + [_entry] }}"
+  loop: "{{ pqc_rhcos_evidence.system_certificates | default([]) }}"
+  loop_control:
+    label: "{{ item.path | default('unknown') }}"
+  vars:
+    _out: "{{ item.stdout | default('') }}"
+    _subject: "{{ _out | regex_search('subject=(.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _issuer: "{{ _out | regex_search('issuer=(.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _not_after: "{{ _out | regex_search('notAfter=(.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _sig_algo: "{{ _out | regex_search('Signature Algorithm: (.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _pub_algo: "{{ _out | regex_search('Public Key Algorithm: (.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _pub_size: "{{ _out | regex_search('Public-Key: \\((\\d+) bit\\)', '\\1') | default(['0'], true) | first | trim }}"
+    _risk: >-
+      {{ [_pub_algo, _sig_algo]
+         | map('pqc.ansible.algorithm_posture')
+         | list
+         | pqc.ansible.strongest_posture }}
+    _entry:
+      path: "{{ item.path }}"
+      subject: "{{ _subject }}"
+      issuer: "{{ _issuer }}"
+      expires: "{{ _not_after }}"
+      signature_algorithm: "{{ _sig_algo }}"
+      public_key_algorithm: "{{ _pub_algo }}"
+      public_key_size: "{{ _pub_size | int }}"
+      risk: "{{ _risk | trim }}"
+  when:
+    - pqc_collect_system_certs | bool
+    - item.rc | default(1) == 0

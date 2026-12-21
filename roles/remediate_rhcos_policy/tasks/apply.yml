@@ -1,0 +1,26 @@
+---
+- name: Apply the PQC MachineConfig
+  kubernetes.core.k8s:
+    definition: "{{ _pqc_rhcos_machineconfig }}"
+    state: present
+    apply: true
+  register: _pqc_rhcos_applied
+
+- name: Wait for the machine config pool to report Updated
+  kubernetes.core.k8s_info:
+    api_version: machineconfiguration.openshift.io/v1
+    kind: MachineConfigPool
+    name: "{{ remediate_rhcos_pool }}"
+    wait: true
+    wait_condition:
+      type: Updated
+      status: "True"
+    wait_timeout: "{{ remediate_rhcos_wait_timeout }}"
+  register: _pqc_rhcos_pool_wait
+
+- name: Explain the roll
+  ansible.builtin.debug:
+    msg: >-
+      The Machine Config Operator rolled pool {{ remediate_rhcos_pool }}
+      one node at a time and rebooted each node into the new configuration.
+      Run the OpenShift discovery again and read the new node CBOMs.

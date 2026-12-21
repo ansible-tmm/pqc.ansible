@@ -1,0 +1,76 @@
+---
+# Assemble the cluster crypto report, write the cluster CBOM, and register
+# the cluster as a fleet source. Runs after the RHCOS node loop so the
+# final pqc_crypto_report is the cluster's (node iterations reuse the fact
+# for their own CBOMs).
+#
+# No os_release, crypto_policy, sshd_*, or openssl_* keys are set here on
+# purpose: those keys are read by the Linux-oriented evaluators in
+# normalize_pqc.py, and cluster evidence in a RHEL-shaped check would
+# produce a misleading finding. The platform: openshift key routes the
+# report to the OpenShift evaluators in normalize_pqc.py and the
+# openshift_* keys below to the OpenShift emitters in generate_cbom.py,
+# the same way the windows_* keys work for Windows hosts. The RHCOS node
+# surface is scanned by tasks/rhcos/ in this same role and produces its
+# own RHEL-shaped report per node.
+- name: Assemble the OpenShift cluster posture report
+  ansible.builtin.set_fact:
+    pqc_crypto_report:
+      host: "{{ _report_host }}"
+      collected_at: "{{ ansible_date_time.iso8601 }}"
+      platform: openshift
+      openshift_cluster: "{{ pqc_openshift_cluster | default({}) }}"
+      openshift_scan_scope: "{{ 'cluster-wide' if (_pqc_openshift_cluster_wide | bool) else 'namespaced' }}"
+      openshift_scan_namespaces: >-
+        {{ [] if (_pqc_openshift_cluster_wide | bool) else pqc_openshift_namespaces }}
+      openshift_secret_certificates: "{{ pqc_openshift_secret_certificates | default([]) }}"
+      openshift_private_keys: "{{ pqc_openshift_private_key_meta | default([])
+                           | rejectattr('field', 'equalto', 'tls.key') | list }}"
+      openshift_routes: "{{ pqc_openshift_routes | default([]) }}"
+      openshift_ingress_api_certs: "{{ pqc_openshift_ingress_api_certs | default([]) }}"
+      openshift_api_tls_profiles: "{{ pqc_openshift_api_tls_profiles | default([]) }}"
+      openshift_api_endpoint_probes: "{{ pqc_openshift_api_endpoint_probes | default([]) }}"
+      openshift_etcd_encryption: "{{ pqc_openshift_etcd_encryption | default({}) }}"
+      openshift_nodes: "{{ pqc_openshift_nodes | default([]) }}"
+  vars:
+    _api: "{{ (pqc_openshift_cluster | default({})).api_host | default('') }}"
+    _report_host: "{{ 'openshift-' ~ _api if (_api | length) > 0 else 'openshift-cluster' }}"
+
+- name: Name the cluster CBOM file
+  ansible.builtin.set_fact:
+    _pqc_cluster_stem: "{{ (pqc_crypto_report.host | default('openshift-cluster'))
+                            | regex_replace('[^A-Za-z0-9._-]', '_') }}"
+
+# normalize_pqc routes platform openshift to the OpenShift evaluators, so
+# this produces only cluster findings.
+- name: Normalize the cluster scan to findings
+  pqc.ansible.normalize_pqc:
+    crypto_report: "{{ pqc_crypto_report }}"
+  register: _pqc_cluster_normalized
+
+- name: Write the cluster CBOM
+  pqc.ansible.generate_cbom:
+    crypto_report: "{{ pqc_crypto_report }}"
+    output_file: "{{ pqc_report_dir | default('/tmp/pqc-reports') }}/{{ _pqc_cluster_stem }}.cbom.json"
+  changed_when: false
+
+- name: Register the cluster as a fleet source
+  ansible.builtin.set_fact:
+    pqc_profile_sources: "{{ pqc_profile_sources | combine({_pqc_cluster_stem: {
+      'name': pqc_crypto_report.host,
+      'stem': _pqc_cluster_stem,
+      'groups': pqc_openshift_profile_groups | default(['pqc-openshift-cluster']),
+      'summary': _pqc_cluster_normalized.summary,
+      'policy': 'openshift-' ~ ((pqc_crypto_report.openshift_cluster | default({})).version | default('unknown')),
+      'fips_enabled': false,
+      'first_kex': {},
+      'backends': (pqc_crypto_report.openshift_api_tls_profiles | default([])),
+      'cbom_file': (pqc_report_dir | default('/tmp/pqc-reports')) ~ '/' ~ _pqc_cluster_stem ~ '.cbom.json'
+    } }) }}"
+
+- name: Show the cluster CBOM path
+  ansible.builtin.debug:
+    msg: >-
+      {{ pqc_crypto_report.host }}:
+      {{ _pqc_cluster_normalized.summary.total }} cluster findings,
+      CBOM {{ pqc_report_dir | default('/tmp/pqc-reports') }}/{{ _pqc_cluster_stem }}.cbom.json

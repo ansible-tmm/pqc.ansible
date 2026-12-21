@@ -1,0 +1,37 @@
+---
+- name: Initialize the node list
+  ansible.builtin.set_fact:
+    pqc_openshift_nodes: []
+  when: pqc_collect_openshift_nodes | bool
+
+- name: Read every cluster node
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Node
+  register: _pqc_openshift_node_resources
+  when: pqc_collect_openshift_nodes | bool
+
+- name: Record each cluster node
+  ansible.builtin.set_fact:
+    pqc_openshift_nodes: "{{ pqc_openshift_nodes + [_entry] }}"
+  loop: "{{ _pqc_openshift_node_resources.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name | default('?') }}"
+  vars:
+    _labels: "{{ item.metadata.labels | default({}) }}"
+    _info: "{{ item.status.nodeInfo | default({}) }}"
+    _entry:
+      name: "{{ item.metadata.name | default('unknown') }}"
+      roles: >-
+        {{ _labels.keys()
+           | select('search', '^node-role\\.kubernetes\\.io/')
+           | map('regex_replace', '^node-role\\.kubernetes\\.io/', '')
+           | list }}
+      kubelet_version: "{{ _info.kubeletVersion | default('') }}"
+      os_image: "{{ _info.osImage | default('') }}"
+      architecture: "{{ _info.architecture | default('') }}"
+      addresses: >-
+        {{ (item.status.addresses | default([]))
+           | selectattr('type', 'eq', 'InternalIP')
+           | map(attribute='address') | list }}
+  when: pqc_collect_openshift_nodes | bool

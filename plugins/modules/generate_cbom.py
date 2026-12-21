@@ -498,6 +498,108 @@ class CbomBuilder:
             self._tag_service(ref, service)
         self._add_dependency(self._host_ref, proto_ref)
 
+    def add_endpoint_probe(self, probe_data):
+        """Add one negotiated cluster endpoint handshake and its algorithms.
+
+        Unlike add_tls_service, the component ref is keyed on the endpoint
+        host:port, so several endpoints on port 443 stay distinct.
+        """
+        endpoint = str(probe_data.get('endpoint') or 'unknown')
+        protocol_version = probe_data.get('protocol', 'unknown')
+        cipher = probe_data.get('cipher', 'unknown')
+        kex = probe_data.get('key_exchange', 'unknown')
+        peer_sig = probe_data.get('peer_signature', '')
+        server_sig = probe_data.get('server_signature', '')
+
+        version = ''
+        match = re.search(r'(\d+\.?\d*)', str(protocol_version))
+        if match:
+            version = match.group(1)
+
+        suite_algo_refs = []
+        if cipher and str(cipher).lower() not in ('unknown', 'none', ''):
+            cipher_algo_ref = self._get_or_create_algorithm(cipher)
+            suite_algo_refs.append(cipher_algo_ref)
+
+        if kex and str(kex).lower() not in ('unknown', 'none', ''):
+            kex_algo_ref = self._get_or_create_algorithm(kex)
+            suite_algo_refs.append(kex_algo_ref)
+
+        for sig in (peer_sig, server_sig):
+            if sig and str(sig).lower() not in ('unknown', 'none', ''):
+                sig_ref = self._get_or_create_algorithm(sig)
+                suite_algo_refs.append(sig_ref)
+
+        if not suite_algo_refs:
+            return None
+
+        proto_ref = _stable_ref('endpoint', f'{self._host}:{endpoint}')
+        cipher_suite = {
+            'name': str(cipher or 'unknown'),
+            'algorithms': list(dict.fromkeys(suite_algo_refs)),
+        }
+        proto_component = {
+            'type': 'cryptographic-asset',
+            'bom-ref': proto_ref,
+            'name': f'Endpoint {endpoint}',
+            'cryptoProperties': {
+                'assetType': 'protocol',
+                'protocolProperties': {
+                    'type': 'tls',
+                    'version': version,
+                    'cipherSuites': [cipher_suite],
+                },
+            },
+            'properties': [{
+                'name': 'pqc:key-exchange',
+                'value': str(kex or ''),
+            }],
+        }
+        self._components.append(proto_component)
+        self._tag_service(proto_ref, endpoint)
+        for ref in suite_algo_refs:
+            self._add_dependency(proto_ref, ref)
+            self._tag_service(ref, endpoint)
+        self._add_dependency(self._host_ref, proto_ref)
+        return proto_ref
+
+    def add_tls_profile(self, profile_data):
+        """Add an OpenShift API TLS security profile as a protocol asset."""
+        component_name = str(profile_data.get('component') or 'unknown')
+        profile_type = str(profile_data.get('profile_type') or 'default')
+        min_version = str(profile_data.get('min_tls_version') or '')
+        ciphers = profile_data.get('ciphers') or []
+
+        version = ''
+        match = re.search(r'(\d+\.?\d*)', min_version.replace('VersionTLS', 'TLS'))
+        if match:
+            version = match.group(1)
+
+        proto_ref = _stable_ref('tlsprofile', f'{self._host}:{component_name}')
+        suite_names = [str(name) for name in ciphers if str(name).strip()]
+        proto_component = {
+            'type': 'cryptographic-asset',
+            'bom-ref': proto_ref,
+            'name': f'TLS profile {component_name}',
+            'cryptoProperties': {
+                'assetType': 'protocol',
+                'protocolProperties': {
+                    'type': 'tls',
+                    'version': version,
+                    'cipherSuites': [
+                        {'name': name, 'algorithms': []} for name in suite_names
+                    ],
+                },
+            },
+            'properties': [{
+                'name': 'pqc:tls-profile-type',
+                'value': profile_type,
+            }],
+        }
+        self._components.append(proto_component)
+        self._add_dependency(self._host_ref, proto_ref)
+        return proto_ref
+
     def add_sshd_protocol(self, crypto_lines):
         """Add SSH protocol with configured algorithms from sshd_config."""
         kex_algos = []
@@ -738,6 +840,39 @@ def transform_report(report):
     tls_service = 'nginx' if report.get('nginx_present') else ''
     for svc in report.get('tls_services', []):
         builder.add_tls_service(svc, tls_service)
+
+    # OpenShift cluster surface. The openshift_* keys exist only on a
+    # cluster crypto report, so no platform branch is needed: absent keys
+    # are no-ops here, exactly like every RHEL-shaped loop above.
+    for cert in report.get('openshift_secret_certificates') or []:
+        builder.add_certificate(cert, 'ocpsecret')
+
+    for cert in report.get('openshift_ingress_api_certs') or []:
+        builder.add_certificate(cert, 'ocpingress')
+
+    for cert in report.get('openshift_routes') or []:
+        if str(cert.get('signature_algorithm') or '') in ('', 'not_visible'):
+            continue
+        builder.add_certificate(cert, 'ocproute')
+
+    for key in report.get('openshift_private_keys') or []:
+        if not isinstance(key, dict) or not key.get('path'):
+            continue
+        # add_key_material reads bits/public_key_size; the cluster
+        # collectors record the same number as size.
+        shaped = dict(key)
+        shaped.setdefault('bits', key.get('size') or 0)
+        builder.add_key_material(
+            shaped, 'Secret key', 'private-key', str(key.get('format') or 'PEM')
+        )
+
+    for profile in report.get('openshift_api_tls_profiles') or []:
+        if isinstance(profile, dict):
+            builder.add_tls_profile(profile)
+
+    for probe in report.get('openshift_api_endpoint_probes') or []:
+        if isinstance(probe, dict):
+            builder.add_endpoint_probe(probe)
 
     sshd_lines = report.get('sshd_crypto_lines', [])
     if sshd_lines:

@@ -1,0 +1,10 @@
+---
+- name: Record the OpenSSL runtime command results
+  ansible.builtin.set_fact:
+    pqc_openssl_version_cmd: "{{ pqc_rhcos_evidence.openssl.version }}"
+    pqc_openssl_tls_groups_cmd: "{{ pqc_rhcos_evidence.openssl.tls_groups }}"
+    pqc_openssl_kem_cmd: "{{ pqc_rhcos_evidence.openssl.kem }}"
+    pqc_openssl_providers_cmd: "{{ pqc_rhcos_evidence.openssl.providers }}"
+  when:
+    - pqc_collect_openssl | bool
+    - pqc_rhcos_evidence.openssl is defined

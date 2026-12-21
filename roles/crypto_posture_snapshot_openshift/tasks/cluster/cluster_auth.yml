@@ -1,0 +1,57 @@
+---
+- name: Read the OpenShift cluster version
+  kubernetes.core.k8s_info:
+    api_version: config.openshift.io/v1
+    kind: ClusterVersion
+    name: version
+  register: _pqc_openshift_clusterversion
+
+- name: Fail when the API is not an OpenShift cluster API
+  ansible.builtin.fail:
+    msg: >-
+      The API returned no ClusterVersion resource. Point pqc_openshift_kubeconfig
+      or pqc_openshift_host at an OpenShift API server, not at a plain Kubernetes
+      API server.
+  when: (_pqc_openshift_clusterversion.resources | default([])) | length == 0
+
+- name: Read the cluster infrastructure record
+  kubernetes.core.k8s_info:
+    api_version: config.openshift.io/v1
+    kind: Infrastructure
+    name: cluster
+  register: _pqc_openshift_infrastructure
+
+- name: Read the APIServer resource
+  kubernetes.core.k8s_info:
+    api_version: config.openshift.io/v1
+    kind: APIServer
+    name: cluster
+  register: _pqc_openshift_apiserver
+
+- name: Read the console record
+  kubernetes.core.k8s_info:
+    api_version: config.openshift.io/v1
+    kind: Console
+    name: cluster
+  register: _pqc_openshift_console
+  failed_when: false
+
+- name: Record the cluster identity
+  ansible.builtin.set_fact:
+    pqc_openshift_cluster:
+      version: "{{ _cv_status.desired.version | default('unknown') }}"
+      platform: "{{ _infra_status.platformStatus.type | default('unknown') }}"
+      api_server_url: "{{ _infra_status.apiServerURL | default('') }}"
+      api_host: "{{ _api_host }}"
+      api_port: "{{ _api_port }}"
+      console_url: "{{ _console_status.consoleURL | default('') }}"
+  vars:
+    _cv_status: >-
+      {{ (_pqc_openshift_clusterversion.resources | default([]) | first | default({})).status | default({}) }}
+    _infra_status: >-
+      {{ (_pqc_openshift_infrastructure.resources | default([]) | first | default({})).status | default({}) }}
+    _console_status: >-
+      {{ (_pqc_openshift_console.resources | default([]) | first | default({})).status | default({}) }}
+    _url: "{{ _infra_status.apiServerURL | default('') }}"
+    _api_host: "{{ _url | urlsplit('hostname') | default('') }}"
+    _api_port: "{{ _url | urlsplit('port') | default('6443', true) }}"

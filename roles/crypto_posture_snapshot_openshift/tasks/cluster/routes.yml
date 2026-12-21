@@ -1,0 +1,132 @@
+---
+- name: Initialize the route list
+  ansible.builtin.set_fact:
+    pqc_openshift_routes: []
+  when: pqc_collect_openshift_routes | bool
+
+- name: Read every route in the cluster
+  kubernetes.core.k8s_info:
+    api_version: route.openshift.io/v1
+    kind: Route
+  register: _pqc_openshift_routes_cluster
+  when:
+    - pqc_collect_openshift_routes | bool
+    - _pqc_openshift_cluster_wide | bool
+
+- name: Read every route in each namespace
+  kubernetes.core.k8s_info:
+    api_version: route.openshift.io/v1
+    kind: Route
+    namespace: "{{ item }}"
+  loop: "{{ _pqc_openshift_scan_namespaces }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_openshift_route_lists
+  when:
+    - pqc_collect_openshift_routes | bool
+    - not (_pqc_openshift_cluster_wide | bool)
+
+- name: Collect the routes
+  ansible.builtin.set_fact:
+    _pqc_openshift_routes_raw: >-
+      {{ (_pqc_openshift_routes_cluster.resources | default([])
+          if _pqc_openshift_cluster_wide | bool
+          else (_pqc_openshift_route_lists.results | default([])
+                | map(attribute='resources', default=[]) | flatten)) }}
+  when: pqc_collect_openshift_routes | bool
+
+- name: Parse each route serving certificate with openssl
+  ansible.builtin.command:
+    argv:
+      - "{{ pqc_openshift_openssl_bin }}"
+      - x509
+      - -noout
+      - -subject
+      - -issuer
+      - -dates
+      - -text
+    stdin: "{{ item.spec.tls.certificate | default('') }}"
+  loop: "{{ _pqc_openshift_routes_raw | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.namespace | default('?') }}/{{ item.metadata.name | default('?') }}"
+    index_var: _pqc_route_index
+  register: _pqc_openshift_route_x509
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when:
+    - pqc_collect_openshift_routes | bool
+    - (item.spec.tls.certificate | default('')) | length > 0
+
+- name: Parse each route destination CA with openssl
+  ansible.builtin.command:
+    argv:
+      - "{{ pqc_openshift_openssl_bin }}"
+      - x509
+      - -noout
+      - -text
+    stdin: "{{ item.spec.tls.destinationCACertificate | default('') }}"
+  loop: "{{ _pqc_openshift_routes_raw | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.namespace | default('?') }}/{{ item.metadata.name | default('?') }}"
+    index_var: _pqc_route_index
+  register: _pqc_openshift_route_ca_x509
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when:
+    - pqc_collect_openshift_routes | bool
+    - (item.spec.tls.destinationCACertificate | default('')) | length > 0
+
+- name: Record each route
+  ansible.builtin.set_fact:
+    pqc_openshift_routes: "{{ pqc_openshift_routes + [_entry] }}"
+  loop: "{{ _pqc_openshift_routes_raw | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.namespace | default('?') }}/{{ item.metadata.name | default('?') }}"
+    index_var: _pqc_route_index
+  when: pqc_collect_openshift_routes | bool
+  vars:
+    _tls: "{{ item.spec.tls | default({}) }}"
+    _namespace: "{{ item.metadata.namespace | default('default') }}"
+    _route_name: "{{ item.metadata.name | default('unknown') }}"
+    # Parse registers align with the route index; skipped items carry no stdout.
+    _srv_out: "{{ _pqc_openshift_route_x509.results[_pqc_route_index].stdout | default('') }}"
+    _srv_ok: "{{ _pqc_openshift_route_x509.results[_pqc_route_index].rc is defined and _pqc_openshift_route_x509.results[_pqc_route_index].rc == 0 }}"
+    _ca_out: "{{ _pqc_openshift_route_ca_x509.results[_pqc_route_index].stdout | default('') }}"
+    _ca_ok: "{{ _pqc_openshift_route_ca_x509.results[_pqc_route_index].rc is defined and _pqc_openshift_route_ca_x509.results[_pqc_route_index].rc == 0 }}"
+    _srv_subject: "{{ _srv_out | regex_search('(?m)^\\s*Subject:\\s*(.+)$', '\\1') | default(['unknown'], true) | first | trim }}"
+    _srv_issuer: "{{ _srv_out | regex_search('(?m)^\\s*Issuer:\\s*(.+)$', '\\1') | default(['unknown'], true) | first | trim }}"
+    _srv_expires: "{{ _srv_out | regex_search('Not After\\s*:\\s*(.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _srv_sig: "{{ _srv_out | regex_search('Signature Algorithm:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _srv_pub: "{{ _srv_out | regex_search('Public Key Algorithm:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _srv_size: "{{ _srv_out | regex_search('Public-Key:\\s*\\((\\d+) bit\\)', '\\1') | default(['0'], true) | first | trim }}"
+    _ca_pub: "{{ _ca_out | regex_search('Public Key Algorithm:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _subject: "{{ _srv_subject if (_srv_ok | bool) else 'not_visible' }}"
+    _issuer: "{{ _srv_issuer if (_srv_ok | bool) else 'not_visible' }}"
+    _not_after: "{{ _srv_expires if (_srv_ok | bool) else '' }}"
+    _sig_algo: "{{ _srv_sig if (_srv_ok | bool) else 'not_visible' }}"
+    _pub_algo: "{{ _srv_pub if (_srv_ok | bool) else 'not_visible' }}"
+    _pub_size: "{{ _srv_size if (_srv_ok | bool) else '0' }}"
+    _dest_ca_algo: "{{ _ca_pub if (_ca_ok | bool) else '' }}"
+    _risk: >-
+      {{ [_pub_algo, _sig_algo]
+         | map('pqc.ansible.algorithm_posture')
+         | list
+         | pqc.ansible.strongest_posture if (_srv_ok | bool) else 'unknown' }}
+    _entry:
+      path: "{{ _namespace }}/{{ _route_name }}:route"
+      host: "{{ item.spec.host | default('') }}"
+      termination: "{{ _tls.termination | default('') }}"
+      insecure_policy: "{{ _tls.insecureEdgeTerminationPolicy | default('') }}"
+      subject: "{{ _subject }}"
+      issuer: "{{ _issuer }}"
+      expires: "{{ _not_after }}"
+      signature_algorithm: "{{ _sig_algo }}"
+      public_key_algorithm: "{{ _pub_algo }}"
+      public_key_size: "{{ _pub_size | int }}"
+      risk: "{{ _risk | trim }}"
+      destination_ca_algorithm: "{{ _dest_ca_algo }}"
+      namespace: "{{ _namespace }}"
+      route: "{{ _route_name }}"
+      source: openshift-route

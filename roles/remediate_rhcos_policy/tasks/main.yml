@@ -1,0 +1,89 @@
+---
+# Every API call reads the shared pqc_openshift_* connection vars through
+# the module_defaults on this block, so individual tasks carry no
+# connection boilerplate. Empty vars resolve to omit and fall back to the
+# kubeconfig and API resolution kubernetes.core does on the controller.
+
+- name: Apply or roll back the RHCOS crypto-policy MachineConfig
+  module_defaults:
+    group/kubernetes.core.k8s:
+      kubeconfig: "{{ omit if (pqc_openshift_kubeconfig | default('') | length) == 0 else pqc_openshift_kubeconfig }}"
+      context: "{{ omit if (pqc_openshift_context | default('') | length) == 0 else pqc_openshift_context }}"
+      host: "{{ omit if (pqc_openshift_host | default('') | length) == 0 else pqc_openshift_host }}"
+      api_key: "{{ omit if (pqc_openshift_api_key | default('') | length) == 0 else pqc_openshift_api_key }}"
+      validate_certs: "{{ omit if pqc_openshift_validate_certs is not defined else (pqc_openshift_validate_certs | bool) }}"
+      ca_cert: "{{ omit if (pqc_openshift_ca_cert | default('') | length) == 0 else pqc_openshift_ca_cert }}"
+  block:
+    - name: Require something to change
+      ansible.builtin.fail:
+        msg: >-
+          remediate_rhcos_crypto_policy is empty and
+          remediate_rhcos_sshd_dropin is false. The rendered MachineConfig would
+          change nothing. Set one of them.
+      when:
+        - (remediate_rhcos_crypto_policy | default('') | length) == 0
+        - not (remediate_rhcos_sshd_dropin | bool)
+
+    - name: Read the current MachineConfig
+      kubernetes.core.k8s_info:
+        api_version: machineconfiguration.openshift.io/v1
+        kind: MachineConfig
+        name: "{{ remediate_rhcos_machineconfig_name }}"
+      register: _pqc_rhcos_current
+
+    - name: Render the MachineConfig
+      ansible.builtin.set_fact:
+        _pqc_rhcos_machineconfig: >-
+          {{ lookup('ansible.builtin.template', 'machineconfig-pqc.yml.j2') | from_yaml }}
+
+    - name: Record whether the MachineConfig already exists
+      ansible.builtin.set_fact:
+        _pqc_rhcos_present: "{{ (_pqc_rhcos_current.resources | default([])) | length > 0 }}"
+
+    - name: Show the rendered MachineConfig in dry-run
+      ansible.builtin.debug:
+        msg: "{{ _pqc_rhcos_machineconfig }}"
+      when: remediate_rhcos_dry_run | bool
+
+    - name: Apply the MachineConfig and wait for the pool to roll
+      ansible.builtin.import_tasks: apply.yml
+      when:
+        - not (remediate_rhcos_dry_run | bool)
+        - remediate_rhcos_state == 'present'
+
+    - name: Remove the MachineConfig and wait for the pool to roll back
+      ansible.builtin.import_tasks: rollback.yml
+      when:
+        - not (remediate_rhcos_dry_run | bool)
+        - remediate_rhcos_state == 'absent'
+        - _pqc_rhcos_present | bool
+
+    - name: Record the RHCOS remediation result
+      ansible.builtin.set_fact:
+        pqc_remediation_rhcos:
+          state: "{{ _state | trim }}"
+          machineconfig: "{{ remediate_rhcos_machineconfig_name }}"
+          pool: "{{ remediate_rhcos_pool }}"
+          crypto_policy: "{{ remediate_rhcos_crypto_policy }}"
+          sshd_dropin: "{{ remediate_rhcos_sshd_kex_path if (remediate_rhcos_sshd_dropin | bool) else '' }}"
+          note: >-
+            {{ _note | trim }}
+      vars:
+        _state: >-
+          {% if remediate_rhcos_dry_run | bool %}dry_run
+          {% elif remediate_rhcos_state == 'absent' %}rolled_back
+          {% else %}applied
+          {% endif %}
+        _note: >-
+          {{
+            'Dry run only. No MachineConfig was applied.'
+            if (remediate_rhcos_dry_run | bool)
+            else (
+              'The MachineConfig was removed. The MCO rolled pool '
+              ~ remediate_rhcos_pool ~ ' back to the previous configuration.'
+              if (remediate_rhcos_state == 'absent')
+              else 'The MCO rolled pool ' ~ remediate_rhcos_pool
+              ~ ' one node at a time and rebooted each node. Run the OpenShift
+              discovery again and read the new node CBOMs.'
+            )
+          }}

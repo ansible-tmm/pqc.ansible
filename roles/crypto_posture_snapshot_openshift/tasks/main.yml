@@ -1,0 +1,43 @@
+---
+# One role, two surfaces. The cluster surface reads the API for TLS
+# secrets, routes, ingress certificates, API TLS profiles, etcd
+# encryption, and node inventory. The RHCOS surface scans every node
+# through a privileged debug pod over the same API connection, gated by
+# pqc_openshift_snapshot_rhcos. Both write CBOMs under pqc_report_dir and
+# register fleet sources in pqc_profile_sources for the qualification
+# playbook to judge.
+#
+# The node loop runs before the cluster report on purpose: each node
+# iteration reuses pqc_crypto_report for its own CBOM, and the cluster
+# report is assembled last so the final value is the cluster's.
+#
+# Every API call in both surfaces reads the shared connection vars
+# through the module_defaults on this block, so individual tasks carry no
+# connection boilerplate. Empty vars resolve to omit and fall back to the
+# kubeconfig and API resolution kubernetes.core does on the controller,
+# and to the K8S_AUTH_* environment variables. pqc_openshift_validate_certs
+# is override-only: unset, it is omitted and K8S_AUTH_VERIFY_SSL applies.
+
+- name: Read and scan the OpenShift cluster
+  module_defaults:
+    group/kubernetes.core.k8s:
+      kubeconfig: "{{ omit if (pqc_openshift_kubeconfig | default('') | length) == 0 else pqc_openshift_kubeconfig }}"
+      context: "{{ omit if (pqc_openshift_context | default('') | length) == 0 else pqc_openshift_context }}"
+      host: "{{ omit if (pqc_openshift_host | default('') | length) == 0 else pqc_openshift_host }}"
+      api_key: "{{ omit if (pqc_openshift_api_key | default('') | length) == 0 else pqc_openshift_api_key }}"
+      validate_certs: "{{ omit if pqc_openshift_validate_certs is not defined else (pqc_openshift_validate_certs | bool) }}"
+      ca_cert: "{{ omit if (pqc_openshift_ca_cert | default('') | length) == 0 else pqc_openshift_ca_cert }}"
+  block:
+    - name: Initialize the fleet source registry
+      ansible.builtin.set_fact:
+        pqc_profile_sources: {}
+
+    - name: Read the OpenShift cluster posture
+      ansible.builtin.import_tasks: cluster/main.yml
+
+    - name: Scan the RHCOS nodes through debug pods
+      ansible.builtin.include_tasks: rhcos/main.yml
+      when: pqc_openshift_snapshot_rhcos | default(true) | bool
+
+    - name: Assemble the cluster report and CBOM
+      ansible.builtin.import_tasks: cluster/report.yml

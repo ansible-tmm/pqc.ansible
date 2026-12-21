@@ -1,0 +1,35 @@
+apiVersion: machineconfiguration.openshift.io/v1
+kind: MachineConfig
+metadata:
+  name: {{ remediate_rhcos_machineconfig_name }}
+  labels:
+    machineconfiguration.openshift.io/role: {{ remediate_rhcos_pool }}
+spec:
+  config:
+    ignition:
+      version: 3.2.0
+{% if remediate_rhcos_sshd_dropin | bool %}
+    storage:
+      files:
+        - path: {{ remediate_rhcos_sshd_kex_path }}
+          mode: 0600
+          overwrite: true
+          contents:
+            source: "data:,#%20PQC%20SSH%20key%20exchange%20-%20managed%20by%20pqc.ansible%0AKexAlgorithms%20{{ remediate_rhcos_sshd_kex }}"
+{% endif %}
+{% if remediate_rhcos_crypto_policy | length > 0 %}
+    systemd:
+      units:
+        - name: pqc-crypto-policy.service
+          enabled: false
+          contents: |
+            [Unit]
+            Description=Set the RHCOS crypto-policy for PQC readiness
+            ConditionPathExists=/usr/bin/update-crypto-policies
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/bin/update-crypto-policies --set {{ remediate_rhcos_crypto_policy }}
+            RemainAfterExit=yes
+            [Install]
+            WantedBy=multi-user.target
+{% endif %}

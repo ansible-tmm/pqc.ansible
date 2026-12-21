@@ -1,0 +1,147 @@
+---
+- name: Initialize the ingress and API certificate list
+  ansible.builtin.set_fact:
+    pqc_openshift_ingress_api_certs: []
+  when: pqc_collect_openshift_ingress_api | bool
+
+- name: Read every ingress controller
+  kubernetes.core.k8s_info:
+    api_version: operator.openshift.io/v1
+    kind: IngressController
+    namespace: openshift-ingress-operator
+  register: _pqc_openshift_ingress_controllers
+  when: pqc_collect_openshift_ingress_api | bool
+
+- name: Record the apps domain from the default ingress controller
+  ansible.builtin.set_fact:
+    pqc_openshift_apps_domain: >-
+      {{ (_pqc_openshift_ingress_controllers.resources | default([])
+         | selectattr('metadata.name', 'eq', 'default')
+         | map(attribute='status.domain', default='') | list | first | default('')) }}
+  when: pqc_collect_openshift_ingress_api | bool
+
+- name: Name the ingress controller certificate secrets
+  ansible.builtin.set_fact:
+    _pqc_openshift_ingress_secret_names: >-
+      {{ _pqc_openshift_ingress_controllers.resources | default([])
+         | map(attribute='spec.defaultCertificate.name', default='default-certificate')
+         | unique | list }}
+  when: pqc_collect_openshift_ingress_api | bool
+
+- name: Read each ingress certificate secret
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    namespace: openshift-ingress
+    name: "{{ item }}"
+  loop: "{{ _pqc_openshift_ingress_secret_names | default([]) }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_openshift_ingress_secrets
+  failed_when: false
+  when: pqc_collect_openshift_ingress_api | bool
+
+- name: Name the API server named certificates
+  ansible.builtin.set_fact:
+    _pqc_openshift_apiserver_named: >-
+      {{ (_pqc_openshift_apiserver.resources | default([]) | first | default({}))
+         .spec.servingCerts.namedCertificates | default([]) }}
+  when: pqc_collect_openshift_ingress_api | bool
+
+- name: Read each API server named certificate secret
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    namespace: openshift-config
+    name: "{{ item.servingCertificate.name | default('') }}"
+  loop: "{{ _pqc_openshift_apiserver_named | default([]) }}"
+  loop_control:
+    label: "{{ item.servingCertificate.name | default('?') }}"
+  register: _pqc_openshift_apiserver_secrets
+  failed_when: false
+  when:
+    - pqc_collect_openshift_ingress_api | bool
+    - (item.servingCertificate.name | default('')) | length > 0
+
+- name: Initialize the PEM parse list
+  ansible.builtin.set_fact:
+    _pqc_openshift_pem_sources: []
+  when: pqc_collect_openshift_ingress_api | bool
+
+- name: Add each ingress and API certificate to the parse list
+  ansible.builtin.set_fact:
+    _pqc_openshift_pem_sources: "{{ _pqc_openshift_pem_sources + [_entry] }}"
+  loop: "{{ (_pqc_openshift_ingress_secrets.results | default([]))
+            + (_pqc_openshift_apiserver_secrets.results | default([])) }}"
+  loop_control:
+    label: "{{ item.item.servingCertificate.name | default(item.item) }}"
+  when:
+    - pqc_collect_openshift_ingress_api | bool
+    - (item.resources | default([])) | length > 0
+    - ((item.resources | first | default({})).data['tls.crt'] | default('')) | length > 0
+  vars:
+    _secret: "{{ (item.resources | default([])) | first | default({}) }}"
+    _from_apiserver: "{{ item.item is mapping }}"
+    _secret_name: >-
+      {{ item.item.servingCertificate.name | default('unknown')
+         if (_from_apiserver | bool) else item.item }}
+    _namespace: "{{ 'openshift-config' if (_from_apiserver | bool) else 'openshift-ingress' }}"
+    _entry:
+      path: "{{ _namespace }}/{{ _secret_name | trim }}"
+      pem: "{{ _secret.data['tls.crt'] | b64decode }}"
+      names: "{{ item.item.names | default([]) if (_from_apiserver | bool) else [] }}"
+
+- name: Parse each ingress and API certificate with openssl
+  ansible.builtin.command:
+    argv:
+      - "{{ pqc_openshift_openssl_bin }}"
+      - x509
+      - -noout
+      - -subject
+      - -issuer
+      - -dates
+      - -text
+    stdin: "{{ item.pem }}"
+  loop: "{{ _pqc_openshift_pem_sources | default([]) }}"
+  loop_control:
+    label: "{{ item.path | default('?') }}"
+  register: _pqc_openshift_pem_x509
+  changed_when: false
+  failed_when: false
+  no_log: true
+  when: pqc_collect_openshift_ingress_api | bool
+
+- name: Record each ingress and API certificate
+  ansible.builtin.set_fact:
+    pqc_openshift_ingress_api_certs: "{{ pqc_openshift_ingress_api_certs + [_entry] }}"
+  loop: "{{ _pqc_openshift_pem_x509.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.path | default('?') }}"
+  when:
+    - pqc_collect_openshift_ingress_api | bool
+    - item.rc is defined
+    - item.rc == 0
+  vars:
+    _out: "{{ item.stdout | default('') }}"
+    _subject: "{{ _out | regex_search('(?m)^\\s*Subject:\\s*(.+)$', '\\1') | default(['unknown'], true) | first | trim }}"
+    _issuer: "{{ _out | regex_search('(?m)^\\s*Issuer:\\s*(.+)$', '\\1') | default(['unknown'], true) | first | trim }}"
+    _not_after: "{{ _out | regex_search('Not After\\s*:\\s*(.+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _sig_algo: "{{ _out | regex_search('Signature Algorithm:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _pub_algo: "{{ _out | regex_search('Public Key Algorithm:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first | trim }}"
+    _pub_size: "{{ _out | regex_search('Public-Key:\\s*\\((\\d+) bit\\)', '\\1') | default(['0'], true) | first | trim }}"
+    _risk: >-
+      {{ [_pub_algo, _sig_algo]
+         | map('pqc.ansible.algorithm_posture')
+         | list
+         | pqc.ansible.strongest_posture }}
+    _entry:
+      path: "{{ item.item.path }}"
+      subject: "{{ _subject }}"
+      issuer: "{{ _issuer }}"
+      expires: "{{ _not_after }}"
+      signature_algorithm: "{{ _sig_algo }}"
+      public_key_algorithm: "{{ _pub_algo }}"
+      public_key_size: "{{ _pub_size | int }}"
+      risk: "{{ _risk | trim }}"
+      names: "{{ item.item.names | default([]) }}"
+      source: openshift-ingress-api

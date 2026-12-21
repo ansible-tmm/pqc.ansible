@@ -91,6 +91,7 @@ output_file:
 
 import json
 import os
+import re
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.pqc.ansible.plugins.module_utils.pqc_eval import (
@@ -1357,6 +1358,170 @@ def _key_findings(keys, rule_prefix, category, check_text):
     return findings
 
 
+# --------------------------------------------------------------------------
+# OpenShift cluster evaluators. A cluster report carries platform openshift
+# and openshift_* keys; the RHEL evaluators above would only emit
+# not_checked noise for it, so _collect_findings runs this block instead,
+# mirroring the Windows branch.
+
+_OPENSHIFT_TLS_FLOORS = {
+    'default': 'VersionTLS12',
+    'Intermediate': 'VersionTLS12',
+    'Old': 'VersionTLS10',
+    'Modern': 'VersionTLS13',
+}
+
+
+def evaluate_openshift_endpoint_probes(report):
+    """Score the key exchange each cluster endpoint negotiated."""
+    findings = []
+    for probe in report.get('openshift_api_endpoint_probes') or []:
+        if not isinstance(probe, dict):
+            continue
+        endpoint = str(probe.get('endpoint') or 'unknown')
+        kex = str(probe.get('key_exchange') or 'unknown')
+        protocol = str(probe.get('protocol') or 'unknown')
+        risk = str(probe.get('key_exchange_risk') or 'unknown').strip().lower()
+        if risk in ('hybrid', 'pqc_only'):
+            status = 'pass'
+        elif risk == 'classical':
+            status = 'fail'
+        else:
+            status = 'not_checked'
+        findings.append(make_finding(
+            'pqc_openshift_endpoint_kex_%s' % short_hash(endpoint),
+            'OpenShift Endpoint Negotiates a Post-Quantum Key Exchange',
+            status,
+            'high',
+            'TLS Services',
+            'Every cluster endpoint must negotiate a post-quantum or hybrid '
+            'key exchange. A classical exchange is readable by a '
+            'harvest-now-decrypt-later attacker.',
+            'Run: echo | openssl s_client -connect <endpoint> | grep -E "Temp Key|Negotiated TLS1.3 group"',
+            'Serve the endpoint from a server that offers X25519MLKEM768, or raise its TLS profile.',
+            '%s, key exchange %s' % (protocol, kex),
+            'A hybrid key exchange such as X25519MLKEM768',
+            'Posture of %s: %s' % (kex, risk),
+            '',
+            False,
+            'medium',
+        ))
+    return findings
+
+
+def evaluate_openshift_tls_profiles(report):
+    """Score each API and ingress TLS security profile protocol floor."""
+    findings = []
+    for profile in report.get('openshift_api_tls_profiles') or []:
+        if not isinstance(profile, dict):
+            continue
+        component = str(profile.get('component') or 'unknown')
+        ptype = str(profile.get('profile_type') or 'default')
+        min_version = str(profile.get('min_tls_version') or '')
+        if not min_version:
+            min_version = _OPENSHIFT_TLS_FLOORS.get(ptype, '')
+        match = re.search(r'1\.(\d)', min_version)
+        minor = int(match.group(1)) if match else 0
+        digits = ''.join(ch for ch in min_version if ch.isdigit())
+        if not match and digits:
+            minor = int(digits[-1])
+        if ptype == 'Old':
+            status = 'fail'
+        elif ptype in ('Intermediate', 'Modern', 'default') or minor >= 2:
+            status = 'pass'
+        else:
+            status = 'fail'
+        findings.append(make_finding(
+            'pqc_openshift_tls_profile_%s' % short_hash(component),
+            'OpenShift TLS Profile Enforces TLS 1.2 or Newer',
+            status,
+            'high',
+            'TLS Services',
+            'The TLS security profile must disable TLS 1.0 and 1.1 so that '
+            'captured traffic cannot be forced down to a broken protocol.',
+            'Read: oc get apiserver cluster -o jsonpath={.spec.tlsSecurityProfile}',
+            'Select the Modern TLS profile, or a custom profile with minTLSVersion VersionTLS12 or newer.',
+            '%s, profile %s, minimum %s' % (component, ptype, min_version or '(none)'),
+            'A profile floor of TLS 1.2 or newer',
+            'Scored from the profile type and its minimum TLS version.',
+            '',
+            False,
+            'low',
+        ))
+    return findings
+
+
+def evaluate_openshift_certificates(report):
+    """Score the certificates the cluster serves for PQC readiness."""
+    certs = (
+        report.get('openshift_secret_certificates') or []
+    ) + (report.get('openshift_ingress_api_certs') or [])
+    return _certificate_findings(
+        certs,
+        'pqc_ocp_cert',
+        'Inspect the Secret: oc get secret <name> -n <namespace> -o jsonpath={.data.tls\\.crt} | base64 -d | openssl x509 -noout -text',
+    )
+
+
+def evaluate_openshift_private_keys(report):
+    """Score private keys stored in cluster Secrets for encryption at rest."""
+    findings = []
+    for key in report.get('openshift_private_keys') or []:
+        if not isinstance(key, dict) or not key.get('path'):
+            continue
+        path = str(key.get('path'))
+        encrypted = bool(key.get('encrypted'))
+        findings.append(make_finding(
+            'pqc_ocp_key_%s' % short_hash(path),
+            'Private Key in a Cluster Secret Is Protected at Rest',
+            'pass' if encrypted else 'fail',
+            'high' if not encrypted else 'low',
+            'Key Material',
+            'A private key stored unencrypted in a Secret can be harvested '
+            'now and forged later once its algorithm is broken. etcd '
+            'encryption at rest protects the raw key material.',
+            'Check the key header: oc get secret <name> -n <namespace> -o jsonpath={.data.<field>} | base64 -d | head -1',
+            'Enable etcd encryption (aescbc or aesgcm) or move the key into a KMS-backed Secret.',
+            '%s, encrypted: %s' % (key.get('format') or 'unknown', encrypted),
+            'An ENCRYPTED PKCS#8 header or etcd encryption enabled',
+            '%s (algorithm %s)' % (path, key.get('algorithm') or 'unknown'),
+            '',
+            False,
+            'medium',
+        ))
+    return findings
+
+
+def evaluate_openshift_etcd(report):
+    """Score the etcd encryption-at-rest configuration."""
+    etype = str((report.get('openshift_etcd_encryption') or {}).get('type') or '').strip().lower()
+    if not etype:
+        status, severity = 'not_checked', 'medium'
+    elif etype == 'identity':
+        status, severity = 'fail', 'high'
+    elif 'aes' in etype:
+        status, severity = 'pass', 'low'
+    else:
+        status, severity = 'not_checked', 'medium'
+    return [make_finding(
+        'pqc_openshift_etcd_encryption',
+        'etcd Encryption at Rest Is Enabled',
+        status,
+        severity,
+        'Key Material',
+        'etcd stores every Secret, including TLS private keys. Without '
+        'encryption at rest, an etcd backup discloses all of them.',
+        'Read: oc get configmap cluster-config-v1 -n kube-system -o jsonpath={.data.install-config}',
+        'Enable etcd encryption with aescbc or aesgcm and wait for the encryption rollout to complete.',
+        etype or '(not collected)',
+        'aesgcm (or aescbc), not identity',
+        'Scored from the apiserver encryption type.',
+        '',
+        False,
+        'medium',
+    )]
+
+
 def _nested_certificates(rows, field):
     """Return certificate records stored on a list of parent rows."""
     certs = []
@@ -1487,6 +1652,14 @@ def _collect_findings(report):
         findings.extend(evaluate_windows_tls_groups(report))
         findings.extend(evaluate_windows_certificates(report))
         findings.extend(evaluate_windows_openssh(report))
+        return findings
+    if str(report.get('platform', '')).strip().lower() == 'openshift':
+        findings = []
+        findings.extend(evaluate_openshift_endpoint_probes(report))
+        findings.extend(evaluate_openshift_tls_profiles(report))
+        findings.extend(evaluate_openshift_certificates(report))
+        findings.extend(evaluate_openshift_private_keys(report))
+        findings.extend(evaluate_openshift_etcd(report))
         return findings
     findings = []
     findings.extend(evaluate_os_release(report))

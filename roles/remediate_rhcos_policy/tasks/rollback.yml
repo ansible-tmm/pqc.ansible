@@ -1,0 +1,25 @@
+---
+- name: Remove the PQC MachineConfig
+  kubernetes.core.k8s:
+    api_version: machineconfiguration.openshift.io/v1
+    kind: MachineConfig
+    name: "{{ remediate_rhcos_machineconfig_name }}"
+    state: absent
+
+- name: Wait for the machine config pool to report Updated
+  kubernetes.core.k8s_info:
+    api_version: machineconfiguration.openshift.io/v1
+    kind: MachineConfigPool
+    name: "{{ remediate_rhcos_pool }}"
+    wait: true
+    wait_condition:
+      type: Updated
+      status: "True"
+    wait_timeout: "{{ remediate_rhcos_wait_timeout }}"
+  register: _pqc_rhcos_pool_wait
+
+- name: Explain the rollback
+  ansible.builtin.debug:
+    msg: >-
+      The MachineConfig was removed. The MCO rolled pool
+      {{ remediate_rhcos_pool }} back to the configuration that preceded it.

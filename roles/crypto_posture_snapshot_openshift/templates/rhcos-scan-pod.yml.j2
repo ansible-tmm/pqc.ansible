@@ -1,0 +1,46 @@
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ _pqc_scan_pod }}
+  namespace: {{ pqc_openshift_scan_namespace }}
+  labels:
+    app: pqc-crypto-scan
+spec:
+  nodeName: {{ pqc_rhcos_node.name }}
+  restartPolicy: Never
+  activeDeadlineSeconds: {{ pqc_openshift_scan_active_deadline | int }}
+  automountServiceAccountToken: false
+  hostPID: true
+  hostNetwork: true
+  serviceAccountName: {{ pqc_openshift_scan_service_account }}
+  tolerations: {{ pqc_openshift_scan_tolerations | to_json }}
+{% if pqc_openshift_scan_image_pull_secrets | default([]) | length > 0 %}
+  imagePullSecrets:
+{% for name in pqc_openshift_scan_image_pull_secrets %}
+    - name: {{ name }}
+{% endfor %}
+{% endif %}
+  containers:
+    - name: scan
+      image: {{ pqc_openshift_scan_image }}
+      command: ["/bin/sh", "-c", "sleep infinity"]
+      securityContext:
+        privileged: true
+        runAsUser: 0
+      volumeMounts:
+        - name: script
+          mountPath: /opt/pqc
+          readOnly: true
+        - name: host
+          mountPath: /host
+          readOnly: true
+  volumes:
+    - name: script
+      configMap:
+        name: {{ _pqc_scan_configmap }}
+        defaultMode: 0444
+    - name: host
+      hostPath:
+        path: /
+        type: Directory
