@@ -69,10 +69,10 @@ only counts and kinds to a configured webhook (`pqc_eda_url`):
     url: "{{ pqc_eda_url }}"
     method: POST
     body_format: json
-    body:
-      type: pqc.assurance
-      regression_count: "{{ pqc_assurance.regression_count | int }}"
-      regression_kinds: "{{ pqc_assurance.regression_kinds }}"
+    body: >-
+      {{ {'type': 'pqc.assurance',
+          'regression_count': pqc_assurance.regression_count | int,
+          'regression_kinds': pqc_assurance.regression_kinds} | to_json }}
     status_code: [200, 202, 204]
   when: pqc_assurance.regression_count | int > 0
 ```
