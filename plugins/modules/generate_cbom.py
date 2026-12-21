@@ -751,6 +751,21 @@ def transform_report(report):
 
     bom = builder.build()
 
+    # Observations describe a single client connection, not additional assets.
+    for probe in report.get('runtime_evidence') or []:
+        prefix = 'pqc:runtime:%s:%s:' % (probe['service'], probe['port'])
+        for field in ('status', 'protocol', 'cipher', 'key_exchange'):
+            if probe.get(field):
+                bom['properties'].append({
+                    'name': prefix + field.replace('_', '-'),
+                    'value': str(probe[field]),
+                })
+    if report.get('policy_advisory'):
+        bom['properties'].append({
+            'name': 'rhel:crypto-policy:advisory',
+            'value': str(report['policy_advisory']),
+        })
+
     if hasattr(builder, '_policy_data') and builder._policy_data:
         pd = builder._policy_data
         bom.setdefault('properties', [])

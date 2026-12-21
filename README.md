@@ -75,6 +75,7 @@ The `crypto_posture_snapshot` role scans targets without making changes:
 | nginx certificates | Off unless `pqc_collect_nginx_certs` is `true`. That setting needs `community.crypto` |
 | Web TLS protocols | nginx `ssl_protocols` and Apache `SSLProtocol` must be TLS 1.3 only |
 | TLS services | Listeners on 443, 8443, 636, 993, and 995. Records the negotiated group, cipher, and a forced TLS 1.3 handshake |
+| [Optional runtime evidence](roles/crypto_posture_snapshot/README.md) | Reuses local TLS handshakes and optionally observes trusted loopback SSH. The fleet report and CBOM distinguish these observations from configured preferences. |
 | SSH host keys | Key algorithms on disk and effective `HostKeyAlgorithms` |
 | sshd configuration | Effective KEX, ciphers, and MACs. Records whether `mlkem768x25519-sha256` is first, and the posture of the first KEX |
 | RHEL crypto-policy | Active policy name, FIPS mode, and the OpenSSL, OpenSSH, GnuTLS, NSS, and Java files in `/etc/crypto-policies/back-ends/`. A missing `openssh.config` falls back to `opensshserver.config` |

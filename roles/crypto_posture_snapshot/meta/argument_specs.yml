@@ -149,3 +149,11 @@ argument_specs:
         type: int
         default: 5
         description: Timeout in seconds for each TLS probe connection.
+      pqc_collect_runtime_evidence:
+        type: bool
+        default: false
+        description: Report advisory negotiation evidence from local clients.
+      pqc_runtime_ssh_port:
+        type: int
+        default: 0
+        description: Trusted loopback SSH port for runtime evidence. Zero disables SSH.

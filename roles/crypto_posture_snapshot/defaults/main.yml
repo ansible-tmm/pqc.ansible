@@ -140,3 +140,5 @@ pqc_tls_probe_ports:
   - 995
 
 pqc_tls_probe_timeout: 5
+pqc_collect_runtime_evidence: false
+pqc_runtime_ssh_port: 0
