@@ -8,8 +8,14 @@ __metaclass__ = type
 import re
 
 
-def tls_handshake(output):
+def tls_handshake(output, rc=0):
     """Parse s_client's normal (non-brief) output across OpenSSL releases."""
+    # A rejected -tls1_3 probe can still print Protocol: TLSv1.3 and
+    # Verify return code: 0. Neither is evidence of a completed handshake.
+    unavailable = {'protocol': 'unknown', 'cipher': 'unknown', 'key_exchange': 'unknown'}
+    if rc != 0:
+        return unavailable
+
     def field(label):
         match = re.search(r'^[ \t]*' + label + r'[ \t]*:[ \t]*([\w.-]+)', output, re.MULTILINE)
         return match[1] if match else ''
@@ -21,6 +27,8 @@ def tls_handshake(output):
     )
     protocol = summary[1] if summary else field('Protocol')
     cipher = summary[2] if summary else field('Cipher')
+    if not protocol.startswith('TLSv') or cipher.upper() in ('', 'UNKNOWN', 'NONE', '0000'):
+        return unavailable
     group = field(r'Negotiated TLS1\.3 group')
     if not group:
         # Older clients may also report "ECDH, prime256v1, 256 bits".
@@ -39,10 +47,8 @@ def tls_handshake(output):
 
 def _tls_observation(result):
     row = {'service': 'tls', 'port': int(result['item']), 'status': 'unavailable'}
-    if result.get('rc') != 0:
-        return row
-    handshake = tls_handshake(result.get('stdout', ''))
-    if handshake['protocol'].startswith('TLSv') and handshake['cipher'] not in ('unknown', 'NONE', '0000'):
+    handshake = tls_handshake(result.get('stdout', ''), result.get('rc'))
+    if handshake['protocol'] != 'unknown':
         row.update(status='negotiated', **handshake)
     return row
 

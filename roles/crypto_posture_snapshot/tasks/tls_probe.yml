@@ -53,10 +53,10 @@
   when:
     - pqc_collect_tls_services | bool
     - item.stdout is defined
-    - "'Protocol' in item.stdout or 'Cipher' in item.stdout"
+    - _handshake.protocol != 'unknown'
   vars:
     _out: "{{ item.stdout | default('') }}"
-    _handshake: "{{ _out | pqc.ansible.tls_handshake }}"
+    _handshake: "{{ _out | pqc.ansible.tls_handshake(item.rc | default(1)) }}"
     _peer_sig: "{{ _out | regex_search('Peer signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
     _server_sig: "{{ _out | regex_search('Server signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
     _entry:
@@ -101,7 +101,7 @@
     - item.skipped is not defined
   vars:
     _out: "{{ item.stdout | default('') }}"
-    _handshake: "{{ _out | pqc.ansible.tls_handshake }}"
+    _handshake: "{{ _out | pqc.ansible.tls_handshake(item.rc | default(1)) }}"
     _entry:
       port: "{{ item.item | int }}"
       handshake_ok: "{{ _handshake.protocol == 'TLSv1.3' }}"

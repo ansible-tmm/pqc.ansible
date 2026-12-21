@@ -44,7 +44,19 @@ def test_temp_key_without_negotiated_group(label):
 
 
 def test_older_ecdh_output_keeps_named_curve():
-    assert tls_handshake('Server Temp Key: ECDH, prime256v1, 256 bits')['key_exchange'] == 'prime256v1'
+    output = 'Server Temp Key: ECDH, prime256v1, 256 bits\nNew, TLSv1.2, Cipher is ECDHE-RSA-AES128-GCM-SHA256'
+    assert tls_handshake(output)['key_exchange'] == 'prime256v1'
+
+
+def test_rejected_tls13_request_is_not_negotiated_even_with_protocol_label():
+    rejected = """no peer certificate available
+New, (NONE), Cipher is (NONE)
+Protocol: TLSv1.3
+Verify return code: 0 (ok)
+"""
+    for output, rc in [(rejected, 1), (rejected, 0), (OPENSSL_35, 124)]:
+        assert tls_handshake(output, rc)['protocol'] == 'unknown'
+        assert runtime_evidence([{'item': 443, 'rc': rc, 'stdout': output}])[0]['status'] == 'unavailable'
 
 
 def test_incomplete_negotiations_do_not_claim_kex():
