@@ -5,12 +5,13 @@
 #   pqc_baseline_dir: directory that holds the earlier profile-report.json
 #                     and *.cbom.json files
 #   pqc_current_dir: directory that holds the later report and CBOMs
+#   pqc_drift_gate: drift (original checks), regressions, or report
 #
 # Pairing uses the CBOM filename. The absolute cbom_file path inside the
 # fleet report is ignored, because a copied baseline directory still
 # contains the original path.
 #
-# The play writes <pqc_current_dir>/drift.json. It fails when drift is
+# The play writes <pqc_current_dir>/drift.json. By default it fails when drift is
 # not empty. A host or CBOM that exists in only one directory is recorded
 # and does not fail the job.
 #
@@ -22,8 +23,15 @@
   hosts: localhost
   connection: local
   gather_facts: false
+  vars:
+    pqc_drift_gate: drift
 
   tasks:
+    - name: Validate the drift gate
+      ansible.builtin.assert:
+        that:
+          - pqc_drift_gate in ['drift', 'regressions', 'report']
+
     - name: Require the baseline and current report directories
       ansible.builtin.assert:
         that:
@@ -70,6 +78,13 @@
       loop: "{{ pqc_report_stats.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+    - name: Require distinct historical evidence for continuous assurance
+      ansible.builtin.assert:
+        that:
+          - pqc_baseline_dir | realpath != pqc_current_dir | realpath
+        fail_msg: Use separate saved baseline and current directories.
+      when: pqc_drift_gate != 'drift'
 
     - name: Read the baseline fleet report
       ansible.builtin.set_fact:
@@ -143,7 +158,8 @@
             pqc_baseline_report | pqc.ansible.compare_posture(
               pqc_current_report,
               pqc_baseline_cboms,
-              pqc_current_cboms
+              pqc_current_cboms,
+              require_evidence=(pqc_drift_gate != 'drift')
             )
           }}
 
@@ -154,18 +170,38 @@
         content: "{{ pqc_posture_drift | to_nice_json }}\n"
       changed_when: false
 
+    - name: Publish a bounded assurance summary for Automation Controller
+      ansible.builtin.set_stats:
+        per_host: false
+        aggregate: false
+        data:
+          pqc_assurance:
+            gate: "{{ pqc_drift_gate }}"
+            report: "{{ pqc_current_dir }}/drift.json"
+            compared_cboms: "{{ pqc_posture_drift.compared_cboms }}"
+            unmatched_hosts: "{{ pqc_posture_drift.unmatched_hosts | length }}"
+            unmatched_cboms: "{{ pqc_posture_drift.unmatched_cboms | length }}"
+            drift_count: "{{ pqc_posture_drift.drift | length }}"
+            regression_count: "{{ pqc_posture_drift.regressions | length }}"
+            regression_kinds: "{{ pqc_posture_drift.regressions | map(attribute='kind') | unique | sort }}"
+      register: pqc_assurance_stats
+
     - name: Show the drift summary
       ansible.builtin.debug:
-        msg: >-
-          {{ pqc_posture_drift.drift | length }} drift item(s),
-          {{ pqc_posture_drift.unmatched_hosts | length }} host(s) only in one directory,
-          {{ pqc_posture_drift.unmatched_cboms | length }} CBOM(s) only in one directory.
-          Report {{ pqc_current_dir }}/drift.json
+        var: pqc_assurance_stats.ansible_stats.data.pqc_assurance
 
-    - name: Fail when posture drifted
+    - name: Require comparable CBOMs for continuous assurance
       ansible.builtin.assert:
         that:
-          - pqc_posture_drift.drift | length == 0
+          - pqc_posture_drift.compared_cboms > 0
+        fail_msg: No matching CBOM filenames. Check scan coverage and inventory names.
+      when: pqc_drift_gate != 'drift'
+
+    - name: Apply the selected posture gate
+      ansible.builtin.assert:
+        that:
+          - pqc_posture_drift[pqc_drift_gate] | length == 0
         fail_msg: >-
-          {{ pqc_posture_drift.drift | length }} drift item(s).
+          {{ pqc_posture_drift[pqc_drift_gate] | length }} finding(s) for gate {{ pqc_drift_gate }}.
           See {{ pqc_current_dir }}/drift.json
+      when: pqc_drift_gate != 'report'

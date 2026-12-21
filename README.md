@@ -375,7 +375,7 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | `remediate` | Discovery, then crypto-policy, nginx TLS groups, and SSH KEX. Later plays change the host |
 | `remediate_framework` | One safe framework role. `cnsa-2.0` and `pci-dss-12.3.3` do not change the host |
 | `qualify_profile` | Score a CBOM or a directory of `*.cbom.json` files against one framework profile |
-| `compare_posture` | Compare two report directories and fail when verdict, policy, first SSH key exchange, or a new classical public-key algorithm drifted |
+| `compare_posture` | Compare historical CBOMs and fleet reports. [Continuous assurance](examples/crypto-agility/continuous-assurance.md) covers regression gates, AAP artifacts, EDA notification and post-LEAPP checks |
 | `remediate_from_cbom` | Evaluate a CBOM, apply the automatable plan, report manual interventions |
 | `issue_certificate` | Classical Vault certificate to explicit paths |
 | `vault_deploy` | Deploy Vault server |
@@ -427,7 +427,7 @@ pqc_safe_dry_run: true
 
 Read the dry-run before you set `pqc_safe_dry_run: false`. An apply on RHEL 9.7+ or 10.1 sets the `:PQ` subpolicy and restarts `sshd` on the limited hosts only. Run discovery again after the apply.
 
-Skip `03-cert-key-lifecycle.yml` on this execution environment. It needs Vault, and `community.hashi_vault` is not in the image. Skip `04-compliance-drift.yml` across two job templates. Each job deletes `/tmp/pqc-reports` when it ends, so the baseline and the current report are not both there for the comparison.
+Skip `03-cert-key-lifecycle.yml` on this execution environment. It needs Vault, and `community.hashi_vault` is not in the image. Each job deletes `/tmp/pqc-reports` when it ends. For `04-compliance-drift.yml` across job templates, [mount both snapshots in the comparison job](examples/crypto-agility/continuous-assurance.md).
 
 ## Testing
 
