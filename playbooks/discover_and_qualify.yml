@@ -126,6 +126,12 @@
       loop: "{{ groups['all'] | difference(['localhost']) }}"
       when: hostvars[item].pqc_profile_host is defined
 
+    - name: Collect each scanned host's profile view
+      ansible.builtin.set_fact:
+        pqc_profile_sources: >-
+          {{ dict(pqc_scanned_hosts | zip(pqc_scanned_hosts
+             | map('extract', hostvars, 'pqc_profile_host') | list)) }}
+
     - name: Require at least one scanned host
       ansible.builtin.assert:
         that:
@@ -148,12 +154,12 @@
     - name: Qualify each CBOM against each profile
       pqc.ansible.qualify_profile:
         profile: "{{ item.profile }}"
-        cbom_file: "{{ hostvars[item.host].pqc_profile_host.cbom_file }}"
+        cbom_file: "{{ pqc_profile_sources[item.host].cbom_file }}"
         as_of: "{{ omit if (pqc_as_of | length) == 0 else pqc_as_of }}"
-        groups: "{{ hostvars[item.host].pqc_profile_host.groups }}"
+        groups: "{{ pqc_profile_sources[item.host].groups }}"
         output_file: >-
           {{ pqc_report_dir }}/profiles/{{ item.profile }}/{{
-          hostvars[item.host].pqc_profile_host.stem }}.json
+          pqc_profile_sources[item.host].stem }}.json
       loop: "{{ pqc_profile_pairs }}"
       loop_control:
         label: "{{ item.host }} {{ item.profile }}"

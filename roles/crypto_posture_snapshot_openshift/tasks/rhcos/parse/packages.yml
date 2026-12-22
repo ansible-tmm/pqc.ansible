@@ -1,0 +1,37 @@
+---
+- name: Initialize the OpenSSL package map
+  ansible.builtin.set_fact:
+    pqc_openssl_packages: {}
+  when: pqc_collect_packages | bool
+
+- name: Record each OpenSSL-related package from the node rpm inventory
+  ansible.builtin.set_fact:
+    pqc_openssl_packages: >-
+      {{ pqc_openssl_packages | combine({_name: (pqc_openssl_packages[_name]
+         | default([])) + [_row]}) }}
+  vars:
+    _parts: "{{ item | split('\t') }}"
+    _name: "{{ _parts[0] }}"
+    _row:
+      name: "{{ _parts[0] }}"
+      version: "{{ _parts[1] | default('') }}"
+      release: "{{ _parts[2] | default('') }}"
+  loop: "{{ pqc_rhcos_evidence.packages.rpm_qa.stdout | default('') | split('\n') }}"
+  when:
+    - pqc_collect_packages | bool
+    - pqc_rhcos_evidence.packages is defined
+    - item | length > 0
+    - _name in pqc_openssl_package_names
+
+- name: Record RPM signature capability
+  ansible.builtin.set_fact:
+    pqc_rpm_pq:
+      rpm_present: "{{ pqc_rhcos_evidence.packages.rpm_version.rc | default(1) == 0 }}"
+      rpm_version: "{{ pqc_rhcos_evidence.packages.rpm_version.stdout | default('') | trim }}"
+      query_lines: >-
+        {{ pqc_rhcos_evidence.packages.rpm_pq_query.stdout | default('')
+           | split('\n') | reject('equalto', '') | list }}
+      pqrpm_rpmkeys: "{{ pqc_rhcos_evidence.packages.pqrpm_rpmkeys | default(false) }}"
+  when:
+    - pqc_collect_packages | bool
+    - pqc_rhcos_evidence.packages is defined

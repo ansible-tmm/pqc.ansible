@@ -9,6 +9,9 @@
 #   issuance. There is no certified replacement.
 # community.hashi_vault: Vault issue and PKI roles. Also install hvac.
 # community.general: vault_deploy only.
+# kubernetes.core: crypto_posture_snapshot_openshift and
+#   remediate_rhcos_policy. Both talk to the OpenShift API. There is no
+#   certified replacement.
 collections:
   - name: ansible.windows
     version: ">=2.0.0"
@@ -18,3 +21,5 @@ collections:
     version: ">=6.0.0"
   - name: community.general
     version: ">=5.0.0"
+  - name: kubernetes.core
+    version: ">=2.4.0"

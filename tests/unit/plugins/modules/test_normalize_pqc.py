@@ -1008,3 +1008,116 @@ class TestProfileVerdicts:
         assert bsi_kex['status'] == 'acceptable'
         assert bsi_sig['status'] == 'pass'
 
+
+OPENSHIFT_CLUSTER_REPORT = {
+    'host': 'openshift-api.example.com',
+    'collected_at': '2026-12-22T14:07:30Z',
+    'platform': 'openshift',
+    'openshift_api_endpoint_probes': [
+        {'endpoint': 'api.example.com:6443', 'protocol': 'TLSv1.3',
+         'cipher': 'TLS_AES_128_GCM_SHA256', 'key_exchange': 'X25519',
+         'key_exchange_risk': 'classical',
+         'peer_signature': 'rsa_pss_rsae_sha256',
+         'server_signature': 'rsa_pss_rsae_sha256'},
+        {'endpoint': 'oauth-openshift.apps.example.com:443', 'protocol': 'TLSv1.3',
+         'cipher': 'TLS_AES_128_GCM_SHA256', 'key_exchange': 'X25519MLKEM768',
+         'key_exchange_risk': 'hybrid',
+         'peer_signature': 'rsa_pss_rsae_sha256',
+         'server_signature': 'rsa_pss_rsae_sha256'},
+    ],
+    'openshift_api_tls_profiles': [
+        {'component': 'apiserver', 'profile_type': 'default',
+         'min_tls_version': 'VersionTLS12', 'ciphers': []},
+        {'component': 'ingress/legacy', 'profile_type': 'Old',
+         'min_tls_version': 'VersionTLS10', 'ciphers': []},
+        {'component': 'ingress/loose', 'profile_type': 'custom',
+         'min_tls_version': 'VersionTLS11', 'ciphers': []},
+    ],
+    'openshift_secret_certificates': [{
+        'path': 'demo-ns/demo-tls',
+        'subject': 'CN=demo.apps.example.com',
+        'issuer': 'CN=issuer',
+        'expires': 'Dec  1 12:00:00 2027 GMT',
+        'signature_algorithm': 'sha256WithRSAEncryption',
+        'public_key_algorithm': 'rsaEncryption',
+        'public_key_size': 2048,
+    }],
+    'openshift_ingress_api_certs': [],
+    'openshift_private_keys': [
+        {'path': 'demo-ns/unlocked-key', 'format': 'pkcs8',
+         'encrypted': False, 'algorithm': 'rsa', 'size': 2048},
+        {'path': 'demo-ns/locked-key', 'format': 'pkcs8-encrypted',
+         'encrypted': True, 'algorithm': 'rsa', 'size': 2048},
+    ],
+    'openshift_etcd_encryption': {'type': 'aesgcm', 'enabled': True},
+}
+
+
+class TestOpenShiftClusterSurface:
+    """Tests for the platform openshift evaluator branch."""
+
+    def test_cluster_report_runs_only_openshift_evaluators(self):
+        result = _run_module(OPENSHIFT_CLUSTER_REPORT)
+        rule_ids = [f['rule_id'] for f in result['findings']]
+        assert rule_ids
+        for rule_id in rule_ids:
+            assert rule_id.startswith(('pqc_ocp_', 'pqc_openshift_'))
+        # The RHEL evaluators must not fall through onto cluster evidence.
+        assert 'pqc_openssl_mlkem_support' not in rule_ids
+
+    def test_endpoint_kex_scored_from_probe_risk(self):
+        result = _run_module(OPENSHIFT_CLUSTER_REPORT)
+        statuses = sorted(
+            f['status'] for f in result['findings']
+            if f['rule_id'].startswith('pqc_openshift_endpoint_kex_')
+        )
+        assert statuses == ['fail', 'pass']
+
+    def test_tls_profile_floors_scored(self):
+        result = _run_module(OPENSHIFT_CLUSTER_REPORT)
+        profiles = {
+            f['evidence']['actual_value']: f['status']
+            for f in result['findings']
+            if f['rule_id'].startswith('pqc_openshift_tls_profile_')
+        }
+        assert profiles['apiserver, profile default, minimum VersionTLS12'] == 'pass'
+        assert profiles['ingress/legacy, profile Old, minimum VersionTLS10'] == 'fail'
+        assert profiles['ingress/loose, profile custom, minimum VersionTLS11'] == 'fail'
+
+    def test_certificates_scored(self):
+        result = _run_module(OPENSHIFT_CLUSTER_REPORT)
+        certs = [
+            f for f in result['findings']
+            if f['rule_id'].startswith('pqc_ocp_cert_')
+        ]
+        assert len(certs) == 1
+        assert certs[0]['status'] == 'fail'
+
+    def test_private_keys_scored_on_encryption(self):
+        result = _run_module(OPENSHIFT_CLUSTER_REPORT)
+        keys = {
+            f['evidence']['message']: f['status']
+            for f in result['findings']
+            if f['rule_id'].startswith('pqc_ocp_key_')
+        }
+        assert keys['demo-ns/unlocked-key (algorithm rsa)'] == 'fail'
+        assert keys['demo-ns/locked-key (algorithm rsa)'] == 'pass'
+
+    def test_etcd_encryption_scored(self):
+        result = _run_module(OPENSHIFT_CLUSTER_REPORT)
+        etcd = [
+            f for f in result['findings']
+            if f['rule_id'] == 'pqc_openshift_etcd_encryption'
+        ]
+        assert len(etcd) == 1
+        assert etcd[0]['status'] == 'pass'
+
+    def test_uncollected_etcd_is_not_checked(self):
+        report = dict(OPENSHIFT_CLUSTER_REPORT, openshift_etcd_encryption={})
+        result = _run_module(report)
+        etcd = [
+            f for f in result['findings']
+            if f['rule_id'] == 'pqc_openshift_etcd_encryption'
+        ]
+        assert etcd[0]['status'] == 'not_checked'
+

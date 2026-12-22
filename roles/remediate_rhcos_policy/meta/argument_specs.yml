@@ -1,0 +1,95 @@
+---
+argument_specs:
+  main:
+    short_description: Apply PQC crypto-policy and SSH KEX to RHCOS nodes through a MachineConfig
+    description:
+      - Renders a MachineConfig that sets the crypto-policy and writes the
+        SSH KEX drop-in on every RHCOS node of a pool, and applies it through
+        the Kubernetes API. The Machine Config Operator rolls the pool one
+        node at a time and reboots each node.
+      - Never writes to a node directly. The existing remediate_crypto_policy
+        and remediate_sshd roles refuse RHCOS targets for that reason.
+      - Removing the MachineConfig (set remediate_rhcos_state to absent) is
+        the rollback path; the MCO reverts the pool when the object is
+        deleted.
+    options:
+      remediate_rhcos_machineconfig_name:
+        type: str
+        default: 99-pqc-crypto-policy
+        description: Name of the applied MachineConfig. A re-run replaces it; deleting it rolls the pool back.
+      remediate_rhcos_pool:
+        type: str
+        default: worker
+        description: Machine config pool the MachineConfig targets and the pool the role waits on.
+      remediate_rhcos_crypto_policy:
+        type: str
+        default: "DEFAULT:PQ"
+        description: >-
+          Policy passed to update-crypto-policies by a one-shot systemd unit
+          that runs at each boot. Empty leaves the base policy alone and
+          writes the SSH drop-in only.
+      remediate_rhcos_sshd_dropin:
+        type: bool
+        default: true
+        description: Write the SSH KEX drop-in as an ignition file.
+      remediate_rhcos_sshd_kex_path:
+        type: str
+        default: /etc/ssh/sshd_config.d/10-pqc-kex.conf
+        description: Drop-in path written by the MachineConfig.
+      remediate_rhcos_sshd_kex:
+        type: str
+        default: mlkem768x25519-sha256
+        description: Key exchange written into the drop-in. Replaces the KEX list, matching remediate_sshd.
+      remediate_rhcos_wait_timeout:
+        type: int
+        default: 3600
+        description: Seconds the role waits for the pool to report Updated. A pool roll reboots every node.
+      remediate_rhcos_state:
+        type: str
+        default: present
+        choices:
+          - present
+          - absent
+        description: Apply the MachineConfig, or remove it to roll the pool back.
+      remediate_rhcos_dry_run:
+        type: bool
+        default: false
+        description: Render the MachineConfig and stop before applying it.
+      pqc_openshift_kubeconfig:
+        type: str
+        default: ""
+        description: >-
+          Path to a kubeconfig. Empty uses the controller's kubeconfig
+          resolution or the K8S_AUTH_KUBECONFIG environment variable.
+      pqc_openshift_context:
+        type: str
+        default: ""
+        description: >-
+          Context inside the kubeconfig. Empty uses the current context
+          or the K8S_AUTH_CONTEXT environment variable.
+      pqc_openshift_host:
+        type: str
+        default: ""
+        description: >-
+          API server URL. Empty uses the kubeconfig server or the
+          K8S_AUTH_HOST environment variable.
+      pqc_openshift_api_key:
+        type: str
+        default: ""
+        description: >-
+          Bearer token. Empty uses the kubeconfig credential or the
+          K8S_AUTH_API_KEY environment variable.
+      pqc_openshift_validate_certs:
+        type: bool
+        description: >-
+          Verify the API server's TLS certificate. Set false to ignore
+          certificate errors; pqc_openshift_ca_cert is then unused.
+          Unset, the module verifies by default and K8S_AUTH_VERIFY_SSL
+          applies; a set value overrides the environment.
+      pqc_openshift_ca_cert:
+        type: str
+        default: ""
+        description: >-
+          Path to a CA certificate bundle used to verify the API server.
+          Empty uses the system trust store, the CA embedded in the
+          kubeconfig, or the K8S_AUTH_SSL_CA_CERT environment variable.

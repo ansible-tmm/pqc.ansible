@@ -24,7 +24,7 @@
 {%- endif -%}
 {%- endfor -%}
 {%- set _ = ns.hosts.append({
-  'host': hostvars[hostname].pqc_profile_host,
+  'host': pqc_profile_sources[hostname],
   'decisions': host_ns.decisions
 }) -%}
 {%- endfor -%}

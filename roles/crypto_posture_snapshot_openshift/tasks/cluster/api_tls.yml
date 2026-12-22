@@ -1,0 +1,123 @@
+---
+- name: Initialize the TLS profile list
+  ansible.builtin.set_fact:
+    pqc_openshift_api_tls_profiles: []
+  when: pqc_collect_openshift_api_tls | bool
+
+- name: Initialize the endpoint probe list
+  ansible.builtin.set_fact:
+    pqc_openshift_api_endpoint_probes: []
+  when: pqc_collect_openshift_api_tls | bool
+
+- name: Record the API server TLS profile
+  ansible.builtin.set_fact:
+    pqc_openshift_api_tls_profiles: "{{ pqc_openshift_api_tls_profiles + [_entry] }}"
+  vars:
+    _tsp: >-
+      {{ (_pqc_openshift_apiserver.resources | default([]) | first | default({}))
+         .spec.tlsSecurityProfile | default({}) }}
+    _type: "{{ _tsp.type | default('') }}"
+    # An absent tlsSecurityProfile.type means the platform default profile
+    # is in effect, which OpenShift documents as Intermediate-equivalent.
+    _ptype: "{{ _type if (_type | length) > 0 else 'default' }}"
+    _floor:
+      default: VersionTLS12
+      Intermediate: VersionTLS12
+      Old: VersionTLS10
+      Modern: VersionTLS13
+    _custom: "{{ _tsp.custom.tlsProfileSpec | default({}) if _type == 'custom' else {} }}"
+    _entry:
+      component: apiserver
+      profile_type: "{{ _ptype }}"
+      min_tls_version: "{{ _custom.minTLSVersion | default(_floor[_ptype] | default('')) }}"
+      ciphers: "{{ _custom.ciphers | default([]) }}"
+  when: pqc_collect_openshift_api_tls | bool
+
+- name: Record each ingress controller TLS profile
+  ansible.builtin.set_fact:
+    pqc_openshift_api_tls_profiles: "{{ pqc_openshift_api_tls_profiles + [_entry] }}"
+  loop: "{{ _pqc_openshift_ingress_controllers.resources | default([]) }}"
+  loop_control:
+    label: "{{ item.metadata.name | default('?') }}"
+  vars:
+    _tsp: "{{ item.spec.tlsSecurityProfile | default({}) }}"
+    _type: "{{ _tsp.type | default('') }}"
+    # An absent tlsSecurityProfile.type means the platform default profile
+    # is in effect, which OpenShift documents as Intermediate-equivalent.
+    _ptype: "{{ _type if (_type | length) > 0 else 'default' }}"
+    _floor:
+      default: VersionTLS12
+      Intermediate: VersionTLS12
+      Old: VersionTLS10
+      Modern: VersionTLS13
+    _custom: "{{ _tsp.custom.tlsProfileSpec | default({}) if _type == 'custom' else {} }}"
+    _entry:
+      component: "ingress/{{ item.metadata.name | default('unknown') }}"
+      profile_type: "{{ _ptype }}"
+      min_tls_version: "{{ _custom.minTLSVersion | default(_floor[_ptype] | default('')) }}"
+      ciphers: "{{ _custom.ciphers | default([]) }}"
+  when: pqc_collect_openshift_api_tls | bool
+
+- name: Derive the endpoints to probe
+  ansible.builtin.set_fact:
+    _pqc_openshift_probe_list: >-
+      {{
+        pqc_openshift_probe_endpoints
+        if (pqc_openshift_probe_endpoints | default([]) | length) > 0
+        else _derived
+      }}
+  vars:
+    _api_host: "{{ pqc_openshift_cluster.api_host | default('') }}"
+    _api_port: "{{ pqc_openshift_cluster.api_port | default('') }}"
+    _apps: "{{ pqc_openshift_apps_domain | default('') }}"
+    _console: "{{ pqc_openshift_cluster.console_url | default('') | urlsplit('hostname') }}"
+    _derived: >-
+      {{
+        ([_api_host ~ ':' ~ _api_port] if (_api_host | length) > 0 else [])
+        + (['oauth-openshift.apps.' ~ _apps ~ ':443'] if (_apps | length) > 0 else [])
+        + ([_console ~ ':443'] if (_console | length) > 0 else [])
+      }}
+  when: pqc_collect_openshift_api_tls | bool
+
+- name: Probe each cluster endpoint
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      echo | timeout {{ pqc_openshift_probe_timeout }}
+      openssl s_client -connect {{ item }} 2>&1
+    executable: /bin/bash
+  loop: "{{ _pqc_openshift_probe_list | default([]) }}"
+  loop_control:
+    label: "{{ item }}"
+  register: _pqc_openshift_probe_results
+  changed_when: false
+  failed_when: false
+  when: pqc_collect_openshift_api_tls | bool
+
+- name: Parse each cluster endpoint probe
+  ansible.builtin.set_fact:
+    pqc_openshift_api_endpoint_probes: "{{ pqc_openshift_api_endpoint_probes + [_entry] }}"
+  loop: "{{ _pqc_openshift_probe_results.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item | default('?') }}"
+  when:
+    - pqc_collect_openshift_api_tls | bool
+    - item.stdout is defined
+    - "'Protocol' in item.stdout or 'Cipher' in item.stdout"
+  vars:
+    _out: "{{ item.stdout | default('') }}"
+    _protocol: "{{ _out | regex_search('Protocol\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _cipher: "{{ _out | regex_search('Cipher\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _negotiated: "{{ _out | regex_search('Negotiated TLS1\\.3 group:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _temp_key: "{{ _out | regex_search('Server Temp Key:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _kex: "{{ _negotiated if _negotiated | length > 0 else (_temp_key if _temp_key | length > 0 else 'unknown') }}"
+    _peer_sig: "{{ _out | regex_search('Peer signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _server_sig: "{{ _out | regex_search('Server signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _entry:
+      endpoint: "{{ item.item }}"
+      protocol: "{{ _protocol }}"
+      cipher: "{{ _cipher }}"
+      key_exchange: "{{ _kex }}"
+      key_exchange_risk: "{{ _kex | pqc.ansible.algorithm_posture }}"
+      peer_signature: "{{ _peer_sig }}"
+      server_signature: "{{ _server_sig }}"

@@ -1,0 +1,142 @@
+---
+# Scan one RHCOS node through a privileged debug pod over the Kubernetes
+# API. Called once per node from rhcos/main.yml's loop; every task talks to
+# the API from the controller and nothing writes the node. The pod mounts
+# the node root read-only at /host and the scanner ConfigMap that
+# rhcos/main.yml installs once per run; the scanned node is passed to the
+# scanner as an exec argument. Remediation stays with
+# remediate_rhcos_policy.
+#
+# Each iteration reuses the pqc_crypto_report fact for its own CBOM and
+# snapshots what the fleet report needs into pqc_profile_sources before the
+# next node overwrites it. The cluster report is assembled after the whole
+# loop, so the final pqc_crypto_report is the cluster's.
+
+- name: Record the scan pod name
+  ansible.builtin.set_fact:
+    _pqc_scan_pod: "{{ pqc_openshift_scan_pod_prefix }}-{{ pqc_rhcos_node.name }}"
+
+- name: Run the scan pod and collect raw evidence
+  block:
+    - name: Launch the scan pod and wait for it to come Ready
+      kubernetes.core.k8s:
+        definition: "{{ lookup('ansible.builtin.template', 'rhcos-scan-pod.yml.j2') | from_yaml }}"
+        wait: true
+        wait_condition:
+          type: Ready
+          status: "True"
+        wait_timeout: "{{ pqc_openshift_scan_pod_ready_timeout | int }}"
+
+    - name: Run the scanner inside the pod
+      # kubernetes.core's k8s_exec declares command as a single string and
+      # shlex-splits it; node names are DNS-1123 subdomains (lowercase
+      # alphanumerics, dots, hyphens), so the string is quote-free.
+      kubernetes.core.k8s_exec:
+        namespace: "{{ pqc_openshift_scan_namespace }}"
+        pod: "{{ _pqc_scan_pod }}"
+        container: scan
+        command: >-
+          python3 /opt/pqc/scan_rhcos.py
+          /opt/pqc/config.json {{ pqc_rhcos_node.name }}
+      register: _pqc_scan_exec
+
+    - name: Check the scanner produced evidence
+      ansible.builtin.assert:
+        that:
+          - (_pqc_scan_exec.stdout | default('') | trim | length) > 0
+        fail_msg: >-
+          The scanner on {{ pqc_rhcos_node.name }} produced no evidence.
+          Scanner stderr: {{ _pqc_scan_exec.stderr | default('') | trim }}
+
+    - name: Decode the raw evidence
+      ansible.builtin.set_fact:
+        pqc_rhcos_evidence: "{{ _pqc_scan_exec.stdout | trim | from_json }}"
+  rescue:
+    - name: Report the scan failure
+      ansible.builtin.fail:
+        msg: >-
+          The debug-pod scan of {{ pqc_rhcos_node.name }} failed at task
+          "{{ ansible_failed_task.name | default('unknown') }}":
+          {{ ansible_failed_result.msg | default('no error detail') }}.
+          If the pod was refused by admission, check the privileged SCC
+          grant RBAC (pqc_openshift_scan_grant_scc), and that {{ pqc_openshift_scan_image }}
+          is pullable on the node.
+  always:
+    - name: Remove the scan pod
+      kubernetes.core.k8s:
+        state: absent
+        definition:
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: "{{ _pqc_scan_pod }}"
+            namespace: "{{ pqc_openshift_scan_namespace }}"
+      failed_when: false
+
+- name: Parse the collected evidence
+  ansible.builtin.import_tasks: parse/os_release.yml
+
+- name: Parse the package evidence
+  ansible.builtin.import_tasks: parse/packages.yml
+
+- name: Parse the OpenSSL evidence
+  ansible.builtin.import_tasks: parse/openssl.yml
+
+- name: Parse the crypto-policy evidence
+  ansible.builtin.import_tasks: parse/crypto_policy.yml
+
+- name: Parse the sshd evidence
+  ansible.builtin.import_tasks: parse/sshd.yml
+
+- name: Parse the SSH host key evidence
+  ansible.builtin.import_tasks: parse/ssh_host_keys.yml
+
+- name: Parse the certificate evidence
+  ansible.builtin.import_tasks: parse/certificates.yml
+
+- name: Parse the private key evidence
+  ansible.builtin.import_tasks: parse/private_keys.yml
+
+- name: Parse the TLS probe evidence
+  ansible.builtin.import_tasks: parse/tls.yml
+
+- name: Assemble the node cryptographic posture report
+  ansible.builtin.import_tasks: report.yml
+
+- name: Name the CBOM file for this node
+  ansible.builtin.set_fact:
+    _pqc_node_stem: "{{ pqc_rhcos_node.name | regex_replace('[^A-Za-z0-9._-]', '_') }}"
+
+- name: Normalize the node scan to findings
+  pqc.ansible.normalize_pqc:
+    crypto_report: "{{ pqc_crypto_report }}"
+  register: _pqc_node_normalized
+
+- name: Write the node CBOM
+  pqc.ansible.generate_cbom:
+    crypto_report: "{{ pqc_crypto_report }}"
+    output_file: "{{ pqc_report_dir | default('/tmp/pqc-reports') }}/{{ _pqc_node_stem }}.cbom.json"
+  changed_when: false
+
+- name: Record the node as a fleet source
+  ansible.builtin.set_fact:
+    pqc_profile_sources: "{{ pqc_profile_sources | combine({_pqc_node_stem: {
+      'name': pqc_rhcos_node.name,
+      'stem': _pqc_node_stem,
+      'groups': ['pqc_openshift_rhcos'],
+      'summary': _pqc_node_normalized.summary,
+      'policy': (pqc_crypto_report.crypto_policy | default({})).profile | default('unknown'),
+      'fips_enabled': (pqc_crypto_report.crypto_policy | default({})).fips_enabled | default(false),
+      'first_kex': pqc_crypto_report.sshd_first_kex | default({}),
+      'backends': (pqc_crypto_report.crypto_policy | default({})).backends | default([]),
+      'cbom_file': (pqc_report_dir | default('/tmp/pqc-reports')) ~ '/' ~ _pqc_node_stem ~ '.cbom.json'
+    } }) }}"
+
+- name: Show the node readiness score
+  ansible.builtin.debug:
+    msg: >-
+      {{ pqc_rhcos_node.name }}:
+      {{ _pqc_node_normalized.summary.compliance_score }}%
+      ({{ _pqc_node_normalized.summary.pass }} pass /
+      {{ _pqc_node_normalized.summary.fail }} fail).
+      CBOM {{ pqc_report_dir | default('/tmp/pqc-reports') }}/{{ _pqc_node_stem }}.cbom.json

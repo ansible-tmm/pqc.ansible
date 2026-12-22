@@ -37,7 +37,7 @@ dependencies:
     package_system: python3.12
     python_path: /usr/bin/python3.12
   galaxy: requirements.yml
-  python: []
+  python: requirements.txt
   system: []
 
 additional_build_steps:

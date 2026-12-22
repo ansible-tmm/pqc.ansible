@@ -100,11 +100,29 @@
                 <span class="badge {{ row.host.first_kex.posture | default('unknown') | e }}">{{ row.host.first_kex.posture | default('unknown') | e }}</span>.
                 CBOM <span class="mono">{{ row.host.cbom_file | e }}</span>.
             </p>
-            {% if row.host.backends %}
+            {% set _tls_badge = {'modern': 'pqc_only', 'intermediate': 'deprecated', 'default': 'deprecated', 'old': 'classical'} %}
+            {% set _tls_profiles = row.host.backends | selectattr('component', 'defined') | list %}
+            {% set _backends = row.host.backends | selectattr('name', 'defined') | list %}
+            {% if _tls_profiles %}
+            <table>
+                <thead><tr><th>Component</th><th>TLS profile type</th><th>Min TLS version</th><th>Ciphers</th></tr></thead>
+                <tbody>
+                {% for profile in _tls_profiles %}
+                    <tr>
+                        <td>{{ profile.component | e }}</td>
+                        <td><span class="badge {{ _tls_badge.get(profile.profile_type | default('') | lower, 'unknown') }}">{{ profile.profile_type | default('unknown') | e }}</span></td>
+                        <td>{{ profile.min_tls_version | default('') | e }}</td>
+                        <td class="mono">{{ profile.ciphers | default([]) | join(', ') | e }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+            {% if _backends %}
             <table>
                 <thead><tr><th>Back-end</th><th>Posture</th><th>Path</th></tr></thead>
                 <tbody>
-                {% for backend in row.host.backends %}
+                {% for backend in _backends %}
                     <tr>
                         <td>{{ backend.name | e }}</td>
                         <td><span class="badge {{ backend.posture | default('unknown') | e }}">{{ backend.posture | default('unknown') | e }}</span></td>

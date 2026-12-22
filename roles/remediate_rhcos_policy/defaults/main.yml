@@ -1,0 +1,49 @@
+---
+# MachineConfig name. Deterministic: a re-run replaces it, and removing it
+# with remediate_rhcos_state: absent rolls the pool back through the MCO.
+remediate_rhcos_machineconfig_name: 99-pqc-crypto-policy
+
+# The MachineConfig label machineconfiguration.openshift.io/role selects the
+# pool, and that pool is the one the role waits on. The MCO rolls the pool
+# one node at a time and reboots each node.
+remediate_rhcos_pool: worker
+
+# Crypto-policy set on every node in the pool by a one-shot systemd unit that
+# runs at each boot. Empty leaves the base policy alone and writes the SSH
+# drop-in only. DEFAULT:PQ appends the PQ subpolicy to the DEFAULT base.
+remediate_rhcos_crypto_policy: "DEFAULT:PQ"
+
+# SSH KEX drop-in written as an ignition file. On RHCOS releases whose
+# crypto-policies do not add OpenSSH ML-KEM, this drop-in sets the KEX list
+# to the PQC key exchange, the same drop-in remediate_sshd writes on RHEL
+# hosts without crypto-policies.
+remediate_rhcos_sshd_dropin: true
+remediate_rhcos_sshd_kex_path: /etc/ssh/sshd_config.d/10-pqc-kex.conf
+remediate_rhcos_sshd_kex: mlkem768x25519-sha256
+
+# The MCO wait fails after this many seconds. A pool roll reboots every node.
+remediate_rhcos_wait_timeout: 3600
+
+# present applies the MachineConfig. absent removes it and waits for the pool
+# to roll back. Removing the MachineConfig is the MCO rollback path.
+remediate_rhcos_state: present
+
+remediate_rhcos_dry_run: false
+
+# Connection to the cluster API. Shared with
+# crypto_posture_snapshot_openshift so one set of extra vars drives both
+# roles. Empty values use the controller's kubeconfig resolution;
+# omitted parameters also fall back to the K8S_AUTH_* environment
+# variables.
+pqc_openshift_kubeconfig: ""
+pqc_openshift_context: ""
+pqc_openshift_host: ""
+pqc_openshift_api_key: ""
+
+# TLS verification of the API server, shared with
+# crypto_posture_snapshot_openshift. validate_certs=false ignores
+# certificate errors; the CA bundle is then unused.
+# pqc_openshift_validate_certs has no role default on purpose: unset, it
+# is omitted, the module verifies by default, and K8S_AUTH_VERIFY_SSL
+# applies. Setting it overrides the environment.
+pqc_openshift_ca_cert: ""

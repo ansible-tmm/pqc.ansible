@@ -1,0 +1,193 @@
+---
+pqc_collect_openshift_secrets: true
+
+# Opt-in deep scan: read every non-TLS secret in the scanned namespaces and
+# record the metadata of embedded PEM private keys (format, algorithm, size).
+# Key bytes are never recorded. Off by default because it pulls the full data
+# of every secret in scope; service-account tokens, Helm release secrets, and
+# kubernetes.io/tls secrets are skipped.
+pqc_collect_openshift_private_keys: false
+
+pqc_collect_openshift_routes: true
+pqc_collect_openshift_ingress_api: true
+pqc_collect_openshift_etcd: true
+pqc_collect_openshift_api_tls: true
+pqc_collect_openshift_nodes: true
+
+# Empty values fall back to the kubeconfig and API resolution that
+# kubernetes.core does on the controller; omitted parameters also fall
+# back to the K8S_AUTH_* environment variables. Set them to address a
+# remote API server from a controller that has no kubeconfig. The
+# module_defaults on the main task block apply these to every
+# kubernetes.core call in the role, so individual tasks carry no
+# connection boilerplate.
+pqc_openshift_kubeconfig: ""
+pqc_openshift_context: ""
+pqc_openshift_host: ""
+pqc_openshift_api_key: ""
+
+# TLS verification of the API server. validate_certs=false ignores
+# certificate errors for clusters with self-signed or internal CAs; the
+# CA bundle is then unused. ca_cert points at a CA bundle for clusters
+# whose CA is not in the controller trust store; empty uses the system
+# trust store or the CA embedded in the kubeconfig.
+#
+# pqc_openshift_validate_certs has no role default on purpose: unset, it
+# is omitted, the module verifies by default, and K8S_AUTH_VERIFY_SSL
+# applies. Setting it overrides the environment.
+pqc_openshift_ca_cert: ""
+
+# Restrict the TLS secret and route scans to these namespaces. Empty scans
+# every namespace.
+pqc_openshift_namespaces: []
+
+# Empty pqc_openshift_namespaces reads secrets and routes with one
+# cluster-scoped API call per resource type. A non-empty list switches to
+# a per-namespace walk, for scan identities whose RBAC is bound to
+# individual namespaces. Role-internal: no need to override it directly.
+_pqc_openshift_cluster_wide: "{{ (pqc_openshift_namespaces | default([]) | length) == 0 }}"
+
+# Controller binary used to parse certificate chains. The role is read-only:
+# openssl runs on the controller, never on the cluster.
+pqc_openshift_openssl_bin: openssl
+
+# Endpoints probed with a live TLS handshake, as host:port strings. Empty
+# derives the API server, OAuth, and console endpoints from the cluster.
+pqc_openshift_probe_endpoints: []
+pqc_openshift_probe_timeout: 5
+
+# Fleet-report group carried by the cluster source for scoped profiles.
+pqc_openshift_profile_groups: ['pqc-openshift-cluster']
+
+# ---------------------------------------------------------------------------
+# RHCOS node surface (tasks/rhcos/). Set pqc_openshift_snapshot_rhcos=false
+# to skip the node scan entirely and write only the cluster CBOM.
+# ---------------------------------------------------------------------------
+pqc_openshift_snapshot_rhcos: true
+
+# One privileged, read-only scan pod per RHCOS node. The node root mounts
+# at /host read-only, so the scan structurally cannot write the node.
+# Image pulls need no namespace pull secret: CRI-O falls back to the
+# node's global pull secret for registry.redhat.io. Override the image
+# for clusters whose pull secret or mirror does not carry it.
+pqc_openshift_scan_image: registry.redhat.io/rhel9/support-tools:latest
+
+# Names of docker-registry Secrets that already exist in the scan
+# namespace; the scan pod lists them as imagePullSecrets. Empty keeps the
+# field off the pod entirely, relying on the node's global pull secret.
+# For images the global secret cannot fetch, such as private mirrors.
+pqc_openshift_scan_image_pull_secrets: []
+
+# The role bootstraps these by default: it creates the namespace and the
+# ServiceAccount and grants the privileged SCC through a dedicated
+# ClusterRole and RoleBinding, leaving the cluster's SCC objects untouched.
+# The grant needs a cluster-admin connection on first use. Set a flag
+# false when a platform team pre-creates the objects or the connection
+# must stay unprivileged.
+pqc_openshift_scan_manage_namespace: true
+pqc_openshift_scan_manage_service_account: true
+pqc_openshift_scan_grant_scc: true
+pqc_openshift_scan_namespace: crypto-posture-scan
+pqc_openshift_scan_service_account: pqc-scan
+
+# Name of the ClusterRole and its RoleBinding that carry the privileged
+# SCC grant. The ClusterRole allows only the use verb on the privileged
+# SCC; the RoleBinding lives in the scan namespace.
+pqc_openshift_scan_scc_role: pqc-scan-privileged-scc
+
+pqc_openshift_scan_pod_prefix: pqc-scan
+pqc_openshift_scan_active_deadline: 900
+
+# Wait for the scan pod to come Ready (image pull included).
+pqc_openshift_scan_pod_ready_timeout: 600
+
+# Per-command timeout inside the scanner, in seconds.
+pqc_openshift_scan_command_timeout: 120
+
+# Standard control-plane taints so master nodes are scannable. Override the
+# whole list to add custom taints.
+pqc_openshift_scan_tolerations:
+  - key: node-role.kubernetes.io/master
+    operator: Exists
+    effect: NoSchedule
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+
+# RHCOS carries no nginx, httpd, NSS database, Java trust store, IPsec NSS,
+# certmonger, IdM, 389 Directory Server, DNSSEC, or keystores, so those
+# collectors stay off.
+pqc_collect_packages: true
+pqc_collect_os_release: true
+pqc_collect_openssl: true
+pqc_collect_web_tls: false
+pqc_collect_sshd: true
+pqc_collect_ssh_host_keys: true
+pqc_collect_system_certs: true
+pqc_collect_nss_certs: false
+pqc_collect_java_certs: false
+pqc_collect_service_identities: true
+pqc_collect_ipsec_certs: false
+pqc_collect_certmonger: false
+pqc_collect_idm_certs: false
+pqc_collect_keystores: false
+pqc_collect_directory_certs: false
+pqc_collect_dnssec_keys: false
+pqc_collect_tls_services: true
+pqc_collect_crypto_policy: true
+
+pqc_openssl_package_names:
+  - openssl
+  - openssl-libs
+  - libssl3
+  - libssl1.1
+
+pqc_crypto_policy_backends:
+  - name: openssl
+    path: /etc/crypto-policies/back-ends/openssl.config
+  - name: openssh
+    path: /etc/crypto-policies/back-ends/openssh.config
+  - name: gnutls
+    path: /etc/crypto-policies/back-ends/gnutls.config
+  - name: nss
+    path: /etc/crypto-policies/back-ends/nss.config
+  - name: java
+    path: /etc/crypto-policies/back-ends/java.config
+  - name: libreswan
+    path: /etc/crypto-policies/back-ends/libreswan.config
+  - name: krb5
+    path: /etc/crypto-policies/back-ends/krb5.config
+  - name: bind
+    path: /etc/crypto-policies/back-ends/bind.config
+  - name: sequoia
+    path: /etc/crypto-policies/back-ends/sequoia.config
+  - name: libssh
+    path: /etc/crypto-policies/back-ends/libssh.config
+  - name: opensslcnf
+    path: /etc/crypto-policies/back-ends/opensslcnf.config
+
+pqc_certificate_scan_paths:
+  - /etc/pki/tls/certs
+  - /etc/pki/ca-trust/source/anchors
+  - /etc/ssl/certs
+
+pqc_certificate_scan_extensions:
+  - "*.pem"
+  - "*.crt"
+  - "*.cer"
+
+pqc_private_key_paths:
+  - /etc/pki/tls/private
+
+pqc_private_key_patterns:
+  - "*.key"
+  - "*.pem"
+
+pqc_tls_probe_ports:
+  - 443
+  - 8443
+  - 636
+  - 993
+  - 995
+
+pqc_tls_probe_timeout: 5

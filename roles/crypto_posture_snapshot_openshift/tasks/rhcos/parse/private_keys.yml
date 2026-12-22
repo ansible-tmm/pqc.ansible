@@ -1,0 +1,43 @@
+---
+# RHCOS carries no httpd, nginx, postfix, dovecot, or haproxy service
+# configuration, so the service-configuration identity extraction of the
+# SSH-based role has nothing to read. pqc_service_identities stays empty
+# and only the standalone private key scan runs. The scanner inspects
+# keys with openssl pkey -text_pub, which never prints private key
+# material; encrypted keys fail cleanly against pass:invalid.
+
+- name: Initialize service identity results
+  ansible.builtin.set_fact:
+    pqc_service_identities: []
+    pqc_private_keys: []
+  when: pqc_collect_service_identities | bool
+
+- name: Parse readable private keys from the node evidence
+  ansible.builtin.set_fact:
+    pqc_private_keys: "{{ pqc_private_keys + [_row] }}"
+  loop: "{{ pqc_rhcos_evidence.private_keys | default([]) }}"
+  loop_control:
+    label: "{{ item.path | default('unknown') }}"
+  vars:
+    _row: "{{ item.stdout | default('') | pqc.ansible.openssl_public_key_record(item.path) }}"
+  when:
+    - pqc_collect_service_identities | bool
+    - item.rc | default(1) == 0
+    - _row.path is defined
+
+- name: Record private keys OpenSSL could not read
+  ansible.builtin.set_fact:
+    pqc_private_keys: "{{ pqc_private_keys + [_row] }}"
+  loop: "{{ pqc_rhcos_evidence.private_keys | default([]) }}"
+  loop_control:
+    label: "{{ item.path | default('unknown') }}"
+  vars:
+    _row:
+      path: "{{ item.path }}"
+      algorithm: unknown
+      bits: 0
+      readable: false
+      risk: unknown
+  when:
+    - pqc_collect_service_identities | bool
+    - item.rc | default(1) != 0

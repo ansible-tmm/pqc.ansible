@@ -1,0 +1,25 @@
+---
+- name: Initialize SSH host key results
+  ansible.builtin.set_fact:
+    pqc_ssh_host_keys: []
+  when: pqc_collect_ssh_host_keys | bool
+
+- name: Parse SSH host keys into structured facts
+  ansible.builtin.set_fact:
+    pqc_ssh_host_keys: "{{ pqc_ssh_host_keys + [_entry] }}"
+  loop: "{{ pqc_rhcos_evidence.ssh_host_keys | default([]) }}"
+  loop_control:
+    label: "{{ item.path | default('unknown') }}"
+  vars:
+    _parts: "{{ item.stdout.split() }}"
+    _algo: "{{ _parts[-1] | regex_replace('[()]', '') }}"
+    _risk: "{{ _algo | pqc.ansible.algorithm_posture }}"
+    _entry:
+      path: "{{ item.path }}"
+      bits: "{{ _parts[0] | int }}"
+      fingerprint: "{{ _parts[1] }}"
+      algorithm: "{{ _algo }}"
+      risk: "{{ _risk | trim }}"
+  when:
+    - pqc_collect_ssh_host_keys | bool
+    - item.rc | default(1) == 0

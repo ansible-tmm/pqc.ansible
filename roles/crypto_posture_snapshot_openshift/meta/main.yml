@@ -1,0 +1,16 @@
+---
+galaxy_info:
+  role_name: crypto_posture_snapshot_openshift
+  author: Nuno Martins (@nunom11)
+  description: Read-only cryptographic posture snapshot for an OpenShift cluster.
+  license: MIT
+  min_ansible_version: "2.14"
+  # The role runs on the controller and talks to the OpenShift API through
+  # kubernetes.core. The node scan that pairs with it (crypto_posture_snapshot
+  # over SSH as core) runs on EL.
+  platforms:
+    - name: EL
+      versions:
+        - "8"
+        - "9"
+dependencies: []

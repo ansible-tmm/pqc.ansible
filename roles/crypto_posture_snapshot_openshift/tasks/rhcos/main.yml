@@ -1,0 +1,83 @@
+---
+# Bootstrap the scan namespace, the scan ServiceAccount, and the RBAC that
+# grants the privileged SCC once per run, before the node loop. The scanner
+# ConfigMap is also installed once per run and shared by every node pod:
+# its config carries no node name, the scanned node is passed to the
+# scanner as an exec argument instead (see scan_node.yml and
+# scan_rhcos.py's resolve_node_name). The grant is a dedicated ClusterRole
+# and RoleBinding; the cluster's SCC objects are never modified. Every
+# step is idempotent. The ClusterRole needs a cluster-admin connection on
+# first use; opt out per flag when a platform team pre-creates the objects
+# or the connection must stay unprivileged. Without the grant the pod is
+# refused at admission and no scan runs.
+
+- name: Bootstrap the namespace, ServiceAccount, and SCC grant
+  ansible.builtin.import_tasks: prereqs.yml
+
+- name: Scan every cluster node through its debug pod
+  block:
+    - name: Read the scanner script into the config map payload
+      ansible.builtin.set_fact:
+        _pqc_scan_script: "{{ lookup('ansible.builtin.file', role_path ~ '/files/scan_rhcos.py') }}"
+
+    - name: Build the scanner configuration shared by every node
+      ansible.builtin.set_fact:
+        _pqc_scan_config: "{{ _config | to_json }}"
+      vars:
+        _config:
+          host_root: /host
+          bind_mounts: true
+          command_timeout: "{{ pqc_openshift_scan_command_timeout }}"
+          collectors:
+            os_release: "{{ pqc_collect_os_release | bool }}"
+            packages: "{{ pqc_collect_packages | bool }}"
+            openssl: "{{ pqc_collect_openssl | bool }}"
+            crypto_policy: "{{ pqc_collect_crypto_policy | bool }}"
+            sshd: "{{ pqc_collect_sshd | bool }}"
+            ssh_host_keys: "{{ pqc_collect_ssh_host_keys | bool }}"
+            system_certs: "{{ pqc_collect_system_certs | bool }}"
+            service_identities: "{{ pqc_collect_service_identities | bool }}"
+            tls_services: "{{ pqc_collect_tls_services | bool }}"
+          crypto_policy_backends: "{{ pqc_crypto_policy_backends }}"
+          certificate_scan_paths: "{{ pqc_certificate_scan_paths }}"
+          certificate_scan_extensions: "{{ pqc_certificate_scan_extensions }}"
+          private_key_paths: "{{ pqc_private_key_paths }}"
+          private_key_patterns: "{{ pqc_private_key_patterns }}"
+          tls_probe_ports: "{{ pqc_tls_probe_ports }}"
+          tls_probe_timeout: "{{ pqc_tls_probe_timeout }}"
+
+    - name: Name the shared scanner config map
+      ansible.builtin.set_fact:
+        _pqc_scan_configmap: "{{ pqc_openshift_scan_pod_prefix }}-cm"
+
+    - name: Install the shared scanner config map
+      kubernetes.core.k8s:
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: "{{ _pqc_scan_configmap }}"
+            namespace: "{{ pqc_openshift_scan_namespace }}"
+            labels:
+              app: pqc-crypto-scan
+          data:
+            scan_rhcos.py: "{{ _pqc_scan_script }}"
+            config.json: "{{ _pqc_scan_config }}"
+
+    - name: Scan each cluster node through its debug pod
+      ansible.builtin.include_tasks: scan_node.yml
+      loop: "{{ pqc_openshift_nodes | default([]) }}"
+      loop_control:
+        loop_var: pqc_rhcos_node
+        label: "{{ pqc_rhcos_node.name | default('?') }}"
+  always:
+    - name: Remove the shared scanner config map
+      kubernetes.core.k8s:
+        state: absent
+        definition:
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: "{{ _pqc_scan_configmap }}"
+            namespace: "{{ pqc_openshift_scan_namespace }}"
+      failed_when: false

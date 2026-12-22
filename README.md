@@ -332,6 +332,33 @@ ansible-playbook pqc.ansible.issue_certificate \
 
 This writes the certificate and key to the `vault_cert_dest_*` paths. It does not mark certificate findings as pass.
 
+### 8. OpenShift cluster and RHCOS nodes (no SSH)
+
+```bash
+ansible-playbook pqc.ansible.discover_and_qualify_openshift \
+  -e pqc_openshift_kubeconfig=/home/user/cluster-kubeconfig
+```
+
+The role reads the API only: TLS secrets, routes, ingress certificates, API server TLS profiles, etcd encryption, and node inventory. It then scans every RHCOS node through a privileged debug pod pinned to that node with the node root mounted read-only — no SSH keys, no bastion, no node inventory. The node loop runs inside the same play, and nodes land in the same fleet report as the cluster CBOM. Set `pqc_openshift_snapshot_rhcos=false` for a cluster-only assessment.
+
+The role bootstraps its own prerequisites on first use: it creates the
+`crypto-posture-scan` namespace and the `pqc-scan` ServiceAccount, and
+grants the privileged SCC through a dedicated ClusterRole and RoleBinding —
+the cluster's SCC objects are never modified. Every step is idempotent.
+The ClusterRole is the one cluster-admin-scoped step — run once with a
+cluster-admin kubeconfig, then scan with ordinary credentials. Platform
+teams that pre-create the objects opt out with
+`pqc_openshift_scan_manage_namespace`, `pqc_openshift_scan_manage_service_account`,
+and `pqc_openshift_scan_grant_scc`, binding the ServiceAccount manually:
+
+```bash
+oc create rolebinding pqc-scan-privileged-scc -n crypto-posture-scan \
+  --clusterrole=system:openshift:scc:privileged \
+  --serviceaccount=crypto-posture-scan:pqc-scan
+```
+
+No pull secret is needed: CRI-O falls back to the node's global pull secret for `registry.redhat.io`. The scan writes nothing to the nodes; RHCOS remediation goes through MachineConfigs with `remediate_rhcos_policy`.
+
 ## Included Content
 
 ### Modules
@@ -349,11 +376,13 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 |------|-------------|
 | `crypto_posture_snapshot` | Read-only discovery across all crypto categories |
 | `crypto_posture_snapshot_windows` | Read-only Windows discovery (Schannel, OpenSSH, certificate store) |
+| `crypto_posture_snapshot_openshift` | Read-only OpenShift discovery over the Kubernetes API (TLS secrets, routes, ingress, API TLS profiles, etcd encryption, node inventory) plus per-node RHCOS scans through privileged debug pods. `pqc_openshift_snapshot_rhcos=false` for cluster-only |
 | `vault_deploy` | Install and configure HashiCorp Vault |
 | `vault_pki_setup` | Root + Intermediate CA hierarchy on Vault |
 | `vault_issue_cert` | Issue certificates from Vault PKI |
 | `remediate_certificates` | Report classical certificates; replace only an explicit target list |
 | `remediate_crypto_policy` | Append the `PQ` subpolicy, or remove `NO-PQ` on RHEL 10.1 and later. Restarts `sshd` only |
+| `remediate_rhcos_policy` | PQC crypto-policy and SSH KEX on RHCOS nodes through a MachineConfig. The MCO rolls the pool and reboots each node |
 | `remediate_nginx_tls` | nginx hybrid groups only when crypto-policies are absent and OpenSSL advertises one |
 | `remediate_sshd` | Prepend a post-quantum key exchange only when `update-crypto-policies` is absent |
 | `remediate_from_plan` | Apply the CBOM remediation plan from `ingest_cbom`; automatable entries run, manual entries are reported |
@@ -371,6 +400,7 @@ This writes the certificate and key to the `vault_cert_dest_*` paths. It does no
 | Playbook | Description |
 |----------|-------------|
 | `discover_and_qualify` | Read-only scan, one CBOM per host, and an HTML/JSON report against the framework profiles. `pqc_report_host` publishes that report over HTTP |
+| `discover_and_qualify_openshift` | Read-only OpenShift cluster scan plus per-node RHCOS scans through debug pods, then the same fleet report. `pqc_openshift_snapshot_rhcos=false` for cluster-only |
 | `report_scanned_assets` | Read-only scan and a per-host JSON list of roles to review and assets that stay manual |
 | `remediate` | Discovery, then crypto-policy, nginx TLS groups, and SSH KEX. Later plays change the host |
 | `remediate_framework` | One safe framework role. `cnsa-2.0` and `pci-dss-12.3.3` do not change the host |

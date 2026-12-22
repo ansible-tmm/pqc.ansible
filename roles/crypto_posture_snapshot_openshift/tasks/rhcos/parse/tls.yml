@@ -1,0 +1,70 @@
+---
+- name: Record that RHCOS ships no nginx or httpd
+  ansible.builtin.set_fact:
+    pqc_web_servers:
+      nginx:
+        present: false
+        protocol_lines: []
+      httpd:
+        present: false
+        protocol_lines: []
+
+- name: Initialize TLS probe results
+  ansible.builtin.set_fact:
+    pqc_tls_services: []
+    pqc_tls13_probes: []
+  when: pqc_collect_tls_services | bool
+
+- name: Parse TLS probe results from the node evidence
+  ansible.builtin.set_fact:
+    pqc_tls_services: "{{ pqc_tls_services + [_entry] }}"
+  loop: "{{ pqc_rhcos_evidence.tls.probes | default([]) }}"
+  loop_control:
+    label: "port {{ item.port | default('?') }}"
+  when:
+    - pqc_collect_tls_services | bool
+    - pqc_rhcos_evidence.tls is defined
+    - "'Protocol' in _out or 'Cipher' in _out"
+  vars:
+    _out: "{{ item.stdout | default('') }}"
+    _protocol: "{{ _out | regex_search('Protocol\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _cipher: "{{ _out | regex_search('Cipher\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _negotiated: "{{ _out | regex_search('Negotiated TLS1\\.3 group:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _temp_key: "{{ _out | regex_search('Server Temp Key:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _kex: "{{ _negotiated if _negotiated | length > 0 else (_temp_key if _temp_key | length > 0 else 'unknown') }}"
+    _peer_sig: "{{ _out | regex_search('Peer signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _server_sig: "{{ _out | regex_search('Server signature type:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _kex_risk: "{{ _kex | pqc.ansible.algorithm_posture }}"
+    _entry:
+      port: "{{ item.port | int }}"
+      protocol: "{{ _protocol }}"
+      cipher: "{{ _cipher }}"
+      key_exchange: "{{ _kex }}"
+      key_exchange_risk: "{{ _kex_risk | trim }}"
+      peer_signature: "{{ _peer_sig }}"
+      server_signature: "{{ _server_sig }}"
+
+- name: Parse TLS 1.3 handshake probes from the node evidence
+  ansible.builtin.set_fact:
+    pqc_tls13_probes: "{{ pqc_tls13_probes + [_entry] }}"
+  loop: "{{ pqc_rhcos_evidence.tls.tls13_probes | default([]) }}"
+  loop_control:
+    label: "port {{ item.port | default('?') }} tls1_3"
+  when:
+    - pqc_collect_tls_services | bool
+    - pqc_rhcos_evidence.tls is defined
+    - "'Protocol' in _out or 'Cipher' in _out"
+  vars:
+    _out: "{{ item.stdout | default('') }}"
+    _protocol: "{{ _out | regex_search('Protocol\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _cipher: "{{ _out | regex_search('Cipher\\s*:\\s*(\\S+)', '\\1') | default(['unknown'], true) | first }}"
+    _negotiated: "{{ _out | regex_search('Negotiated TLS1\\.3 group:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _temp_key: "{{ _out | regex_search('Server Temp Key:\\s*(.+)', '\\1') | default([''], true) | first | trim }}"
+    _kex: "{{ _negotiated if _negotiated | length > 0 else (_temp_key if _temp_key | length > 0 else 'unknown') }}"
+    _entry:
+      port: "{{ item.port | int }}"
+      handshake_ok: "{{ _protocol == 'TLSv1.3' }}"
+      protocol: "{{ _protocol }}"
+      cipher: "{{ _cipher }}"
+      key_exchange: "{{ _kex }}"
+      key_exchange_risk: "{{ _kex | pqc.ansible.algorithm_posture }}"

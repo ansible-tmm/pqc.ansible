@@ -1,0 +1,42 @@
+---
+# Same pqc_crypto_report shape as roles/crypto_posture_snapshot/tasks/report.yml.
+# The debug-pod parse blocks produce every fact this file reads; collectors
+# that RHCOS cannot support are covered by the defaults. The schema parity
+# test in tests/unit/roles pins the key set to the SSH role's report.
+- name: Assemble cryptographic posture report
+  ansible.builtin.set_fact:
+    pqc_crypto_report:
+      host: "{{ pqc_rhcos_node.name }}"
+      collected_at: "{{ ansible_date_time.iso8601 }}"
+      openssl_packages: "{{ pqc_openssl_packages | default({}) }}"
+      openssl_version: "{{ pqc_openssl_version_cmd.stdout | default('') }}"
+      openssl_version_rc: "{{ pqc_openssl_version_cmd.rc | default(-1) }}"
+      openssl_tls1_3_groups: "{{ pqc_openssl_tls_groups_cmd.stdout | default('') }}"
+      openssl_tls1_3_groups_rc: "{{ pqc_openssl_tls_groups_cmd.rc | default(-1) }}"
+      openssl_kem_algorithms: "{{ pqc_openssl_kem_cmd.stdout | default('') }}"
+      openssl_kem_algorithms_rc: "{{ pqc_openssl_kem_cmd.rc | default(-1) }}"
+      openssl_providers: "{{ pqc_openssl_providers_cmd.stdout | default('') }}"
+      openssl_providers_rc: "{{ pqc_openssl_providers_cmd.rc | default(-1) }}"
+      os_release: "{{ pqc_os_release | default({}) }}"
+      web_servers: "{{ pqc_web_servers | default({}) }}"
+      tls13_probes: "{{ pqc_tls13_probes if (pqc_tls13_probes is defined) else none }}"
+      rpm_pq: "{{ pqc_rpm_pq | default({}) }}"
+      crypto_policy: "{{ pqc_crypto_policy | default({}) }}"
+      ssh_host_keys: "{{ pqc_ssh_host_keys | default([]) }}"
+      sshd_first_kex: "{{ pqc_sshd_first_kex | default({}) }}"
+      system_certificates: "{{ pqc_system_certificates | default([]) }}"
+      nss_certificates: "{{ pqc_nss_certificates | default([]) }}"
+      java_certificates: "{{ pqc_java_certificates | default([]) }}"
+      service_identities: "{{ pqc_service_identities | default([]) }}"
+      private_keys: "{{ pqc_private_keys | default([]) }}"
+      ipsec_certificates: "{{ pqc_ipsec_certificates | default([]) }}"
+      certmonger_requests: "{{ pqc_certmonger_requests | default([]) }}"
+      idm_certificates: "{{ pqc_idm_certificates | default([]) }}"
+      application_keystores: "{{ pqc_application_keystores | default([]) }}"
+      directory_certificates: "{{ pqc_directory_certificates | default([]) }}"
+      dnssec_keys: "{{ pqc_dnssec_keys | default([]) }}"
+      tls_services: "{{ pqc_tls_services | default([]) }}"
+      nginx_present: "{{ pqc_nginx_present | default(false) }}"
+      nginx_certificates: "{{ pqc_nginx_certificate_details | default([]) }}"
+      sshd_crypto_lines: "{{ pqc_sshd_crypto_lines | default([]) }}"
+      sshd_crypto_lines_commented: "{{ pqc_sshd_crypto_lines_commented | default([]) }}"

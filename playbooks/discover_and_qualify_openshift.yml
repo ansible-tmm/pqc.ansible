@@ -1,0 +1,163 @@
+---
+# Discover an OpenShift cluster and its RHCOS nodes, write one CBOM for the
+# cluster surface and one per scanned node, and judge those CBOMs against
+# the framework profiles. The role reads the API only and never writes the
+# cluster or the nodes: the node scans run through privileged, read-only-
+# mounted debug pods, all from the controller.
+#
+# Inventory:
+#   localhost            runs every play. Needs a kubeconfig on the
+#                        controller, or pqc_openshift_host plus pqc_openshift_api_key.
+#                        No node inventory is required; the node list comes
+#                        from the API and each node is scanned in a loop,
+#                        not as an inventory host.
+#
+# Extra vars:
+#   pqc_openshift_snapshot_rhcos: set false to skip the RHCOS node scan and
+#                        write only the cluster CBOM. Default true scans
+#                        every node through a privileged,
+#                        read-only-mounted pod.
+#   pqc_openshift_kubeconfig, pqc_openshift_context, pqc_openshift_host, pqc_openshift_api_key:
+#                        cluster API connection. Empty values use the
+#                        controller's kubeconfig resolution; omitted
+#                        parameters also fall back to the K8S_AUTH_*
+#                        environment variables, and an explicitly set
+#                        variable overrides the environment.
+#   pqc_openshift_validate_certs, pqc_openshift_ca_cert:
+#                        TLS verification of the API server. Set
+#                        validate_certs=false to ignore certificate
+#                        errors on clusters with self-signed CAs; ca_cert
+#                        points at a CA bundle for private CAs. Unset
+#                        validate_certs honors K8S_AUTH_VERIFY_SSL.
+#   pqc_openshift_namespaces:  restrict the secret and route scans to a
+#                        per-namespace API walk, for scan identities whose
+#                        RBAC is bound per namespace. Default: one
+#                        cluster-scoped call per resource type, which
+#                        needs cluster-scope list on Secrets and Routes.
+#   pqc_openshift_probe_endpoints: endpoint host:port list to probe live. Empty
+#                        derives the API, OAuth, and console endpoints.
+#   pqc_report_dir:      CBOM, decision, and fleet report directory
+#                        (default /tmp/pqc-reports)
+#   pqc_profiles:        profile ids. A JSON list or comma-separated string.
+#   pqc_as_of:           ISO date used for every profile. Omitted means each
+#                        CBOM timestamp.
+#
+# The node scan bootstraps itself: on first use the role creates the
+# crypto-posture-scan namespace and its pqc-scan ServiceAccount and grants
+# the privileged SCC through a dedicated ClusterRole and RoleBinding, so
+# the cluster's SCC objects are never modified. The grant needs a
+# cluster-admin connection once; opt out with
+# pqc_openshift_scan_grant_scc=false (plus pqc_openshift_scan_manage_namespace and
+# pqc_openshift_scan_manage_service_account) when platform teams pre-create
+# these, and bind the ServiceAccount manually:
+#   oc create rolebinding pqc-scan-privileged-scc -n crypto-posture-scan \
+#     --clusterrole=system:openshift:scc:privileged \
+#     --serviceaccount=crypto-posture-scan:pqc-scan
+# No pull secret is needed; CRI-O falls back to the node's global pull
+# secret for registry.redhat.io. See
+# roles/crypto_posture_snapshot_openshift/README.md.
+#
+# The cluster CBOM is judged like any host CBOM. Scoped profiles apply by
+# inventory group; the cluster source carries the groups in
+# pqc_openshift_profile_groups (default pqc-openshift-cluster), so scoped profiles stay
+# not_applicable unless that group is passed. Node sources carry the
+# pqc_openshift_rhcos group.
+#
+#   ansible-playbook playbooks/discover_and_qualify_openshift.yml
+#   ansible-playbook playbooks/discover_and_qualify_openshift.yml \
+#     -e pqc_openshift_kubeconfig=/home/user/cluster-kubeconfig \
+#     -e pqc_openshift_namespaces='["finance","production"]' \
+#     -e pqc_openshift_snapshot_rhcos=false
+
+- name: Read the OpenShift cluster and node posture
+  hosts: localhost
+  connection: local
+  gather_facts: true
+
+  roles:
+    - pqc.ansible.crypto_posture_snapshot_openshift
+
+- name: Judge the CBOMs and write the profile report
+  hosts: localhost
+  connection: local
+  gather_facts: true
+
+  tasks:
+    - name: Apply report defaults
+      ansible.builtin.include_tasks: tasks/profile_report_defaults.yml
+
+    - name: List the sources the scan registered
+      ansible.builtin.set_fact:
+        pqc_scanned_hosts: "{{ pqc_profile_sources | default({}) | list }}"
+
+    - name: Require at least one scanned source
+      ansible.builtin.assert:
+        that:
+          - pqc_scanned_hosts | length > 0
+        fail_msg: >-
+          No source produced a cryptographic posture report. Check the
+          cluster connection and the node scan prerequisites.
+
+    - name: Start the source and profile pair list empty
+      ansible.builtin.set_fact:
+        pqc_profile_pairs: []
+
+    - name: Pair each scanned source with each profile
+      ansible.builtin.set_fact:
+        pqc_profile_pairs: "{{ pqc_profile_pairs + [{'host': item.0, 'profile': item.1}] }}"
+      loop: "{{ pqc_scanned_hosts | product(pqc_profiles) | list }}"
+      loop_control:
+        label: "{{ item.0 }} {{ item.1 }}"
+
+    - name: Qualify each CBOM against each profile
+      pqc.ansible.qualify_profile:
+        profile: "{{ item.profile }}"
+        cbom_file: "{{ pqc_profile_sources[item.host].cbom_file }}"
+        as_of: "{{ omit if (pqc_as_of | length) == 0 else pqc_as_of }}"
+        groups: "{{ pqc_profile_sources[item.host].groups }}"
+        output_file: >-
+          {{ pqc_report_dir }}/profiles/{{ item.profile }}/{{
+          pqc_profile_sources[item.host].stem }}.json
+      loop: "{{ pqc_profile_pairs }}"
+      loop_control:
+        label: "{{ item.host }} {{ item.profile }}"
+      register: pqc_qualifications
+
+    - name: Build the fleet report
+      ansible.builtin.set_fact:
+        pqc_profile_report: "{{ lookup('template', 'profile_report_data.json.j2') | from_json }}"
+
+    - name: Write the HTML report
+      ansible.builtin.template:
+        src: profile_report.html.j2
+        dest: "{{ pqc_report_dir }}/profile-report.html"
+        mode: "0644"
+
+    - name: Write the JSON report
+      ansible.builtin.template:
+        src: profile_report.json.j2
+        dest: "{{ pqc_report_dir }}/profile-report.json"
+        mode: "0644"
+
+    - name: Show profile verdicts
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.host }} {{ item.profile }} as of {{ item.as_of }}:
+          {{ item.verdict }} (milestone {{ item.current_milestone | default('n/a') }})
+      loop: "{{ pqc_profile_report.verdicts }}"
+      loop_control:
+        label: "{{ item.host }} {{ item.profile }}"
+
+    - name: Show the report paths
+      ansible.builtin.debug:
+        msg:
+          html: "{{ pqc_report_dir }}/profile-report.html"
+          json: "{{ pqc_report_dir }}/profile-report.json"
+
+    - name: Publish the verdict summary for Automation Controller
+      ansible.builtin.set_stats:
+        data:
+          pqc_profile_report_html: "{{ pqc_report_dir }}/profile-report.html"
+          pqc_profile_report_json: "{{ pqc_report_dir }}/profile-report.json"
+          pqc_verdicts: "{{ pqc_profile_report.verdicts }}"
+        per_host: false

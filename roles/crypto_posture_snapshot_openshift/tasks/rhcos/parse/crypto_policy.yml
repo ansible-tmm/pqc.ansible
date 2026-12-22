@@ -1,0 +1,48 @@
+---
+- name: Initialize crypto-policy results
+  ansible.builtin.set_fact:
+    pqc_crypto_policy: {}
+  when: pqc_collect_crypto_policy | bool
+
+- name: Score each crypto-policy back-end from the node evidence
+  ansible.builtin.set_fact:
+    pqc_crypto_policy_backends_scored: "{{ pqc_crypto_policy_backends_scored | default([]) + [_row] }}"
+  loop: "{{ pqc_rhcos_evidence.crypto_policy.backends | default([]) }}"
+  loop_control:
+    label: "{{ item.name | default('backend') }}"
+  vars:
+    _primary_ok: "{{ item.present | default(false) }}"
+    _server_ok: "{{ pqc_rhcos_evidence.crypto_policy.openssh_server.present | default(false) }}"
+    _use_server: "{{ item.name == 'openssh' and not (_primary_ok | bool) and (_server_ok | bool) }}"
+    _text: >-
+      {{
+        (pqc_rhcos_evidence.crypto_policy.openssh_server.content | default(''))
+        if (_use_server | bool)
+        else (item.content | default(''))
+      }}
+    _present: "{{ (_primary_ok | bool) or (_use_server | bool) }}"
+    _path: >-
+      {{
+        '/etc/crypto-policies/back-ends/opensshserver.config'
+        if (_use_server | bool)
+        else item.path
+      }}
+    _posture: "{{ 'absent' if not (_present | bool) else (_text | pqc.ansible.text_posture) }}"
+    _row:
+      name: "{{ item.name }}"
+      path: "{{ _path }}"
+      present: "{{ _present | bool }}"
+      posture: "{{ _posture }}"
+  when: pqc_collect_crypto_policy | bool
+
+- name: Assemble crypto-policy facts
+  ansible.builtin.set_fact:
+    pqc_crypto_policy:
+      profile: "{{ pqc_rhcos_evidence.crypto_policy.show.stdout | default('unknown') | trim }}"
+      fips_enabled: "{{ 'enabled' in (pqc_rhcos_evidence.crypto_policy.fips.stdout | default('') | lower) }}"
+      fips_output: "{{ pqc_rhcos_evidence.crypto_policy.fips.stdout | default('') | trim }}"
+      local_overrides: "{{ pqc_rhcos_evidence.crypto_policy.local_overrides | default([]) }}"
+      backends: "{{ pqc_crypto_policy_backends_scored | default([]) }}"
+  when:
+    - pqc_collect_crypto_policy | bool
+    - pqc_rhcos_evidence.crypto_policy is defined

@@ -1,0 +1,68 @@
+---
+- name: Initialize sshd report fields
+  ansible.builtin.set_fact:
+    pqc_sshd_crypto_lines: []
+    pqc_sshd_crypto_lines_commented: []
+  when: pqc_collect_sshd | bool
+
+- name: Parse active crypto-related lines from the node sshd_config
+  ansible.builtin.set_fact:
+    _pqc_sshd_file_crypto_lines: >-
+      {{
+        pqc_rhcos_evidence.sshd.config.content | default('') | split('\n')
+        | select('regex', '^(Ciphers|KexAlgorithms|MACs|HostKeyAlgorithms|HostKey)\s')
+        | list
+      }}
+  when:
+    - pqc_collect_sshd | bool
+    - pqc_rhcos_evidence.sshd is defined
+    - pqc_rhcos_evidence.sshd.config.present | default(false)
+
+- name: Parse commented crypto-related sshd lines
+  ansible.builtin.set_fact:
+    pqc_sshd_crypto_lines_commented: >-
+      {{
+        pqc_rhcos_evidence.sshd.config.content | default('') | split('\n')
+        | select('regex', '^\s*#\s*(Ciphers|KexAlgorithms|MACs|HostKeyAlgorithms|HostKey)\s')
+        | list
+      }}
+  when:
+    - pqc_collect_sshd | bool
+    - pqc_rhcos_evidence.sshd is defined
+    - pqc_rhcos_evidence.sshd.config.present | default(false)
+
+- name: Record effective sshd crypto directives
+  ansible.builtin.set_fact:
+    _pqc_sshd_effective_lines: >-
+      {{
+        pqc_rhcos_evidence.sshd.effective.stdout | default('') | split('\n')
+        | select('match', '^(kexalgorithms|ciphers|macs|hostkeyalgorithms|hostkey) ')
+        | map('regex_replace', '^kexalgorithms ', 'KexAlgorithms ')
+        | map('regex_replace', '^ciphers ', 'Ciphers ')
+        | map('regex_replace', '^macs ', 'MACs ')
+        | map('regex_replace', '^hostkeyalgorithms ', 'HostKeyAlgorithms ')
+        | map('regex_replace', '^hostkey ', 'HostKey ')
+        | list
+      }}
+  when:
+    - pqc_collect_sshd | bool
+    - pqc_rhcos_evidence.sshd is defined
+
+- name: Prefer effective sshd crypto lines so drop-ins are visible
+  ansible.builtin.set_fact:
+    pqc_sshd_crypto_lines: >-
+      {{ (_pqc_sshd_effective_lines | default([]))
+         + (_pqc_sshd_file_crypto_lines | default([])) }}
+  when: pqc_collect_sshd | bool
+
+- name: Classify the first effective sshd key exchange
+  ansible.builtin.set_fact:
+    pqc_sshd_first_kex:
+      name: "{{ _first }}"
+      posture: "{{ _first | pqc.ansible.algorithm_posture }}"
+  vars:
+    _lines: "{{ pqc_sshd_crypto_lines | default([]) }}"
+    _kex_lines: "{{ _lines | select('match', '^KexAlgorithms ') | list }}"
+    _kex_line: "{{ _kex_lines[0] if (_kex_lines | length) > 0 else '' }}"
+    _first: "{{ ((_kex_line.split(' ', 1) | last).split(',') | first) | trim }}"
+  when: pqc_collect_sshd | bool

@@ -1,0 +1,10 @@
+---
+- name: Record the etcd encryption state
+  ansible.builtin.set_fact:
+    pqc_openshift_etcd_encryption:
+      type: "{{ _spec.encryption.type | default('') }}"
+      enabled: "{{ (_spec.encryption.type | default('') | length) > 0 }}"
+  vars:
+    _spec: >-
+      {{ (_pqc_openshift_apiserver.resources | default([]) | first | default({})).spec | default({}) }}
+  when: pqc_collect_openshift_etcd | bool
